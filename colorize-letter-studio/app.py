@@ -313,6 +313,8 @@ if __name__=='__main__':
             assert np.allclose(np.linalg.norm(data[:,3:],axis=1),1,atol=1e-5)
         from test_structures import smoke
         smoke()
+        scene=presentation(result[0],result[1],[(50.,50.)],15.)
+        assert len(scene[2])==2 and 'preview_led_board' in scene[3] and scene[2][0].shape[2]==4
         Path(sys.argv[2]).write_text('OK: packaged geometry and structure validation',encoding='utf-8')
     elif len(sys.argv)==3 and sys.argv[1]=='--viewport-test':
         import time
@@ -321,7 +323,11 @@ if __name__=='__main__':
         root.report_callback_exception=lambda *args:errors.append(str(args[1]))
         vp=Viewport(root); vp.pack(fill='both',expand=True)
         parts=profiled(svg_geometry(str(BASE/'A_Wave.svg')))[0]
-        vp.set_parts({k:smooth_data(a) for k,a in parts.items()})
+        outline=profiled(svg_geometry(str(BASE/'A_Wave.svg')))[1]
+        scene=presentation(parts,outline,[(50.,50.)],15.)
+        vp.set_presentation(scene); vp.render_options(True,True,True,(1,.8,.5),(.1,.6,1),1.,{})
+        vp.options('Сборка',False,True,False,'Двойная',False)
+        vp.set_parts({k:smooth_data(a) for k,a in parts.items()}|scene[3])
         deadline=time.monotonic()+10
         while time.monotonic()<deadline and not (vp._ready and vp.gpu):
             root.update(); time.sleep(.02)
