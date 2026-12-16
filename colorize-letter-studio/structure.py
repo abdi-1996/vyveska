@@ -106,11 +106,12 @@ def assembly(g, height=300,wall=1,depth=60,front=3,back=2.4,gap=.3,rounding=1,ov
     cap=require(buf(top,-gap),'Лицевой контур')
     rear=require(buf(bottom,-gap),'Задний контур')
     holes=0
+    fit_gap=float(opt['joint_clearance'])
     if fm=='Утопленное':
         z1=body_end-recess; z0=z1-front
         if z0-seat<=back: raise ValueError('Утопленное лицо не помещается в корпус.')
         aperture=buf(p,range_offset(z0-seat,body_end)-wall)
-        cap=require(buf(aperture,-gap),'Вставное лицо')
+        cap=require(buf(aperture,-fit_gap),'Вставное лицо')
         seat_outer=buf(p,range_offset(z0-seat,z0)-wall)
         seat_inner=buf(cap,-seat)
         parts['04_face_seat']=solid(ring(seat_outer,seat_inner),z0-seat,z0)
@@ -118,7 +119,7 @@ def assembly(g, height=300,wall=1,depth=60,front=3,back=2.4,gap=.3,rounding=1,ov
     elif fm=='С юбкой':
         z0=body_end
         if skirt>=length: raise ValueError('Юбка глубже корпуса.')
-        inner=buf(p,range_offset(z0-skirt,z0,True)+gap)
+        inner=buf(p,range_offset(z0-skirt,z0,True)+fit_gap)
         cap=buf(inner,wall)
         parts['02_front']=join(solid(cap,z0,z0+front),solid(ring(cap,inner),z0-skirt,z0+min(front*.4,.5)))
     elif fm in ('Выпуклое','Гранёное'):
@@ -150,11 +151,11 @@ def assembly(g, height=300,wall=1,depth=60,front=3,back=2.4,gap=.3,rounding=1,ov
         parts['06_back_seat']=solid(ring(seat_outer,buf(rear,-seat)),z1,z1+seat)
     elif bm=='Наружная крышка':
         if skirt>=length: raise ValueError('Юбка задника глубже корпуса.')
-        collar_inner=buf(p,range_offset(back,back+skirt,True)+gap)
+        collar_inner=buf(p,range_offset(back,back+skirt,True)+fit_gap)
         rear=buf(collar_inner,wall)
     elif bm=='С юбкой':
         if skirt>=length: raise ValueError('Юбка задника глубже корпуса.')
-        collar_outer=require(buf(p,range_offset(back,back+skirt)-wall-gap),'Внутренняя юбка')
+        collar_outer=require(buf(p,range_offset(back,back+skirt)-wall-fit_gap),'Внутренняя юбка')
         collar_inner=require(buf(collar_outer,-wall),'Внутренняя юбка')
     elif bm=='С ушками':
         tabs=[]; cuts=[]
