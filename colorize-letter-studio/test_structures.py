@@ -9,6 +9,7 @@ def smoke():
     cases += [('wall '+m,dict(mode=m,radius=2)) for m in WALL_MODES]
     cases += [('combined recessed',dict(face='Утопленное',rear_mode='Вставной',mode='Конус'))]
     cases += [('side perforation',dict(side_holes='Да',side_diameter=6,side_pitch=35))]
+    cases += [('M3 rear',dict(rear_joint='Винты M3')),('M3 face',dict(face_joint='Винты M3')),('glued',dict(face_joint='Торцевой клей',rear_joint='Торцевой клей'))]
     for name,kw in cases:
         result=assembly(p,height=200,rounding=0,**kw)
         assert '01_body' in result[0],name
@@ -19,6 +20,14 @@ def smoke():
         import sys
         if sys.stdout is not None: print('OK',ascii(name),flush=True)
 
+    for opts in [dict(),dict(mode='Конус',radius=2),dict(face='Выпуклое'),dict(face='Утопленное',rear_mode='Вставной'),dict(rear_joint='Винты M3')]:
+        import trimesh
+        parts=assembly(p,height=200,rounding=0,**opts)[0]
+        assert '04_face_seat' not in parts and '06_back_seat' not in parts
+        body=check_mesh(parts['01_body'])
+        for k in ('02_front','03_back'):
+            cover=check_mesh(parts[k]); intersection=trimesh.boolean.intersection([body,cover],engine='manifold')
+            assert intersection is None or not len(intersection.faces) or abs(intersection.volume)<.1,('collision',opts,k)
     parts=assembly(p,height=200,rounding=0,mode='Овал',face='Выпуклое',radius=2)[0]
     segments=split_meshes(parts,110)
     assert len(segments)>len(parts)
