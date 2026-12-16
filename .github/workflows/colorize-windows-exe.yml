@@ -1,0 +1,30 @@
+name: Colorize Letter Studio Windows EXE
+on:
+  workflow_dispatch:
+  push:
+    branches: [colorize-letter-studio-windows]
+    paths:
+      - 'colorize-letter-studio/BUILD_EXE.bat'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: colorize-letter-studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Build and verify
+        shell: cmd
+        run: call BUILD_EXE.bat --ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ColorizeLetterStudio2-Windows-x64
+          path: colorize-letter-studio/dist/ColorizeLetterStudio2.exe
+          if-no-files-found: error
