@@ -50,6 +50,7 @@ class Studio(tk.Tk):
         heading3('МАТЕРИАЛЫ')
         for k,t in [('face_material','Лицо'),('body_material','Борт'),('rear_material','Задник')]: combo(t,k,MATERIALS)
         ttk.Button(panel,text='Построить конструкцию',style='Accent.TButton',command=self.build).pack(fill='x',padx=10,pady=10)
+        ttk.Button(panel,text='Проверка печати',command=self.print_check).pack(fill='x',padx=10,pady=6)
         notebook.select(structure)
         ttk.Label(adv,text='LED / СЕБЕСТОИМОСТЬ').pack(anchor='w',padx=10,pady=(8,4))
         for k,t in [('pitch','Шаг LED, мм'),('margin','Отступ центра LED, мм'),('ledw','Вт / модуль'),('ledprice','₸ / модуль'),('price','₸ / кг пластика')]: field(adv,k,t)
@@ -76,6 +77,25 @@ class Studio(tk.Tk):
         self.driver=driver
         if self.result: self.render()
         else: self.status.set('OpenGL: '+driver)
+    def print_check(self):
+        if self.job is not None:
+            messagebox.showinfo('Проверка','Сначала дождитесь окончания текущего построения.'); return
+        if not self.result: return
+        w=tk.Toplevel(self); w.title('Проверка геометрии и габаритов'); w.geometry('760x510')
+        out=tk.Text(w,bg=BG,fg=FG,font=('Consolas',11),wrap='word'); out.pack(fill='both',expand=True,padx=10,pady=10)
+        out.insert('end','ПРОВЕРКА STL / ПЕЧАТНОГО СТОЛА 420 × 420 × 500 мм\n\n')
+        try:
+            stale=self.snapshot()!=self.build_key
+        except Exception: stale=True
+        if stale: out.insert('end','ВНИМАНИЕ: параметры изменены, показана последняя построенная модель.\n\n')
+        for name,a in self.result[0].items():
+            d=np.ptp(a.reshape(-1,3),axis=0); valid=True
+            try: check_mesh(a)
+            except Exception: valid=False
+            fits=d[0]<=420 and d[1]<=420 and d[2]<=500
+            out.insert('end',f'{name:20s} {d[0]:7.1f} × {d[1]:7.1f} × {d[2]:7.1f} мм   '+('OK' if valid else 'ОШИБКА STL')+('' if fits else '  НЕ ПОМЕЩАЕТСЯ')+'\n')
+        out.insert('end','\nПроверка не заменяет слайсер: зазоры, свесы, поддержки,\nмежслойная прочность и посадка деталей требуют тестовой печати.\nПри стенке 1 мм используйте одну линию 1 мм для прямого профиля;\nнаклонные стенки имеют меньшую нормальную толщину.\nРельеф лица — сплошной объём, а не тонкая оболочка.')
+        out.config(state='disabled')
     def apply_preset(self):
         for k,v in zip(('face','mode','rear_mode','lighting'),PRESETS[self.preset.get()]): self.vars[k].set(v)
         self.build()
@@ -211,7 +231,7 @@ class Studio(tk.Tk):
             if not rear.is_empty: svg_export(Path(p)/'05_back_outline.svg',rear)
             opt={k:self.vars[k].get() for k in DEFAULTS}; total,by=material_mass(parts,opt)
             (Path(p)/'construction.json').write_text(json.dumps(dict(options=opt,profile=self.vars['mode'].get(),mass_g=by,led_count=len(self.leds),notes='SVG outlines only for flat sheet cutting. Relief is solid. Seats and spacers glue/screw fit test required. LED layout schematic.'),ensure_ascii=False,indent=2),encoding='utf-8')
-            messagebox.showinfo('Экспорт','Готово: STL деталей, SVG контуры и схема LED, GLB сборки.\nПанели приклеиваются к торцам корпуса.'); self.status.set('Экспорт: '+p)
+            messagebox.showinfo('Экспорт','Готово: STL деталей, SVG контуры и схема LED, GLB сборки.\nСпособ сборки зависит от выбранного профиля; проверьте посадку.'); self.status.set('Экспорт: '+p)
         except Exception as e: messagebox.showerror('Ошибка экспорта',str(e))
     def save_project(self):
         p=filedialog.asksaveasfilename(defaultextension='.clz',filetypes=[('Colorize project','*.clz')]);
@@ -238,13 +258,15 @@ class Studio(tk.Tk):
 if __name__=='__main__':
     if len(sys.argv)==3 and sys.argv[1]=='--self-test':
         # Validate the packaged runtime and bundled sample without opening a GUI.
-        result=profiled(svg_geometry(str(BASE/'A_Wave.svg')),mode='Овал',radius=2)
+        result=assembly(svg_geometry(str(BASE/'A_Wave.svg')),mode='Овал',radius=2)
         for part in result[0].values():
             check_mesh(part)
             data=smooth_data(part)
             assert data.shape==(len(part)*3,6) and np.isfinite(data).all()
             assert np.allclose(np.linalg.norm(data[:,3:],axis=1),1,atol=1e-5)
-        Path(sys.argv[2]).write_text('OK: packaged geometry and mesh validation',encoding='utf-8')
+        from test_structures import smoke
+        smoke()
+        Path(sys.argv[2]).write_text('OK: packaged geometry and structure validation',encoding='utf-8')
     elif len(sys.argv)==3 and sys.argv[1]=='--viewport-test':
         import time
         from OpenGL import GL as gl
