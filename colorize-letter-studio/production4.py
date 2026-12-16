@@ -20,7 +20,8 @@ def hollow_relief(cap,z,relief,thickness,kind,lip_outer=None,lip_inner=None,lip_
         dz=lambda t: relief*math.sin(t*math.pi/2) if kind=='Выпуклое' else relief*t
         off=lambda t: -inset*(1-math.cos(t*math.pi/2)) if kind=='Выпуклое' else -inset*t
         outer=[(z+thickness+dz(t),offset(p,off(t))) for t in ts]
-        inner=[(z+dz(t),offset(p,off(t)-thickness)) for t in ts]
+        step=min(thickness*.4,relief*.15) if lip_outer is not None else 0
+        inner=[(z+step+(1-step/relief)*dz(t),offset(p,off(t)-thickness)) for t in ts]
         if any(q.geom_type!='Polygon' or q.is_empty or len(q.interiors)!=len(p.interiors) for _,q in outer+inner): raise ValueError('Рельеф меняет топологию; уменьшите высоту или толщину.')
         # Outer vertical rim runs from z to z+thickness. Inner starts at z.
         if lip_outer is None:
@@ -33,8 +34,8 @@ def hollow_relief(cap,z,relief,thickness,kind,lip_outer=None,lip_inner=None,lip_
             faces=[surface(clean(p.difference(lo)),z,False),
                    transition(lo,lo,z-lip_depth,z),
                    surface(clean(lo.difference(li)),z-lip_depth,False),
-                   transition(li,li,z-lip_depth,z,True),
-                   surface(clean(inner[0][1].difference(li)),z,True)]
+                   transition(li,li,z-lip_depth,z+step,True),
+                   surface(clean(inner[0][1].difference(li)),z+step,True)]
         faces.append(transition(p,p,z,z+thickness))
         for (za,a),(zb,b) in zip(outer,outer[1:]): faces.append(transition(a,b,za,zb))
         for (za,a),(zb,b) in zip(inner,inner[1:]): faces.append(transition(a,b,za,zb,True))
