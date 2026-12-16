@@ -123,7 +123,17 @@ def assembly(g, height=300,wall=1,depth=60,front=3,back=2.4,gap=.3,rounding=1,ov
         cap=buf(inner,wall)
         parts['02_front']=join(solid(cap,z0,z0+front),solid(ring(cap,inner),z0-skirt,z0+min(front*.4,.5)))
     elif fm in ('Выпуклое','Гранёное'):
-        parts['02_front']=hollow_relief(cap,body_end,relief,float(opt['relief_shell']),fm)
+        t=float(opt['relief_shell'])
+        if opt['face_joint']=='Посадочный пояс':
+            from joints import aperture, off
+            fd=float(opt['joint_depth']); jw=float(opt['joint_wall']); jc=float(opt['joint_clearance'])
+            if not (1<=fd<length/2 and .6<=jw<=5 and .1<=jc<=1): raise ValueError('Проверьте размеры пояса.')
+            lo=aperture(p,wall,offset,levels,back,body_end-fd,body_end,jc)
+            # Keep outer tongue inside cover rim; inner opening inside shell opening.
+            lo=require(clean(lo.intersection(off(cap,-.05))),'Пояс лица')
+            li=require(clean(off(lo,-jw).intersection(off(cap,-t-.05))),'Полость пояса')
+            parts['02_front']=hollow_relief(cap,body_end,relief,t,fm,lo,li,fd)
+        else: parts['02_front']=hollow_relief(cap,body_end,relief,t,fm)
     elif fm=='Два уровня':
         parts['02_front']=solid(cap,body_end,body_end+front)
         q=require(buf(cap,-seat),'Второй уровень')
