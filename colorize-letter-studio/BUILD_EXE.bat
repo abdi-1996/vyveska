@@ -1,0 +1,33 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+echo Colorize Letter Studio 2.0 - Windows x64 EXE build
+where py >nul 2>&1
+if errorlevel 1 goto pythonfallback
+py -3.12-64 -m venv .buildenv
+if errorlevel 1 goto failpython
+goto deps
+:pythonfallback
+python -c "import sys,struct; assert sys.version_info[:2]==(3,12) and struct.calcsize('P')==8"
+if errorlevel 1 goto failpython
+python -m venv .buildenv
+if errorlevel 1 goto failpython
+:deps
+".buildenv\Scripts\python.exe" -m pip install -r requirements.txt "pyinstaller>=6.12,<7"
+if errorlevel 1 goto fail
+".buildenv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onefile --windowed --name ColorizeLetterStudio2 --add-data "A_Wave.svg;." --hidden-import matplotlib.backends.backend_tkagg --collect-all shapely --collect-all trimesh app.py
+if errorlevel 1 goto fail
+if exist build-test.txt del build-test.txt
+start "" /wait "%CD%\dist\ColorizeLetterStudio2.exe" --self-test "%CD%\build-test.txt"
+if not exist build-test.txt goto fail
+findstr /b "OK:" build-test.txt >nul
+if errorlevel 1 goto fail
+echo SUCCESS: dist\ColorizeLetterStudio2.exe
+if /i not "%~1"=="--ci" pause
+exit /b 0
+:failpython
+echo Install Python 3.12 x64 from python.org and try again.
+:fail
+echo Build or self-test failed. Review the output above.
+if /i not "%~1"=="--ci" pause
+exit /b 1
