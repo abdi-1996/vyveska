@@ -8,6 +8,7 @@ def smoke():
     cases += [('back '+b,dict(rear_mode=b)) for b in BACK_MODES]
     cases += [('wall '+m,dict(mode=m,radius=2)) for m in WALL_MODES]
     cases += [('combined recessed',dict(face='Утопленное',rear_mode='Вставной',mode='Конус'))]
+    cases += [('side perforation',dict(side_holes='Да',side_diameter=6,side_pitch=35))]
     for name,kw in cases:
         result=assembly(p,height=200,rounding=0,**kw)
         assert '01_body' in result[0],name
@@ -17,5 +18,11 @@ def smoke():
         if kw.get('rear_mode')=='Без задника': assert '03_back' not in result[0]
         import sys
         if sys.stdout is not None: print('OK',ascii(name),flush=True)
+
+    parts=assembly(p,height=200,rounding=0,mode='Овал',face='Выпуклое',radius=2)[0]
+    segments=split_meshes(parts,110)
+    assert len(segments)>len(parts)
+    for a in segments.values(): assert check_mesh(a).volume>0
+    for a in clip_sample().values(): assert check_mesh(a).volume>0
 
 if __name__=='__main__': smoke()
