@@ -1,6 +1,7 @@
 """Modular channel-letter assemblies. All units mm. Physical parts, not render effects."""
 from advanced import *
 from production4 import hollow_relief, voronoi_cut, side_perforate, smooth_custom, split_meshes, clip_sample
+from joints import JOINTS, JOINT_DEFAULTS, connect
 
 WALL_MODES=['Прямой','Фаска','Овал','Конус','Линза','Конус наружу','Вогнутый','Двойная фаска','Ступень','S-профиль','Свой профиль']
 FACE_MODES=['Плоское','Утопленное','Выступающее','С юбкой','Выпуклое','Гранёное','Перфорированное','Открытое','Два уровня','Voronoi']
@@ -9,6 +10,7 @@ LIGHT_MODES=['Без света','Лицевая','Контражурная','Б
 MATERIALS=['PETG','PLA','ASA','Акрил','ПВХ','Алюкобонд','Алюминий']
 DENSITY={'PETG':1.27,'PLA':1.24,'ASA':1.07,'Акрил':1.18,'ПВХ':1.40,'Алюкобонд':1.35,'Алюминий':2.70}
 DEFAULTS=dict(face='Плоское',rear_mode='Накладной',lighting='Лицевая',face_material='PETG',body_material='PETG',rear_material='PETG',recess=4,relief=6,skirt=6,seat=2,standoff=15,custom='0:0;50:3;100:0',pattern='Овал',pattern_w=8,pattern_h=18,pattern_pitch=25,relief_shell=1,side_holes='Нет',side_diameter=8,side_pitch=25,voronoi_web=2,curve='Плавный')
+DEFAULTS.update(JOINT_DEFAULTS)
 PATTERNS=['Овал','Круг','Ромб','Шестиугольник']
 
 def buf(p,d):
@@ -181,6 +183,7 @@ def assembly(g, height=300,wall=1,depth=60,front=3,back=2.4,gap=.3,rounding=1,ov
             parts['03_back']=join(solid(rear,0,back),solid(ring(collar_outer,collar_inner),back-min(back*.4,.5),back+skirt))
         else: parts['03_back']=solid(rear,0,back)
     else: rear=GeometryCollection()
+    cap,rear=connect(parts,p,cap,rear,wall,offset,levels,back,body_end,fm,bm,front,back,opt)
     if opt['side_holes']=='Да':
         if mode!='Прямой': raise ValueError('Боковая перфорация пока для прямого борта.')
         parts['01_body'],n=side_perforate(parts['01_body'],p,wall,back,body_end,float(opt['side_pitch']),float(opt['side_diameter']))
