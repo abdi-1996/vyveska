@@ -1,0 +1,172 @@
+"""GPU viewport: native OpenGL depth buffer, cached vertex buffers and CAD orbit."""
+import ctypes
+import tkinter as tk
+import numpy as np
+from OpenGL import GL as gl
+from pyopengltk import OpenGLFrame
+
+def smooth_data(tri):
+    """Keep sharp edges (>40 degrees), smooth adjacent curved facets."""
+    tri=np.asarray(tri,dtype=np.float64)
+    n=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
+    n/=np.maximum(np.linalg.norm(n,axis=1)[:,None],1e-15)
+    pts=tri.reshape(-1,3)
+    _,idx=np.unique(np.round(pts,6),axis=0,return_inverse=True)
+    normals=np.repeat(n,3,axis=0); result=normals.copy()
+    order=np.argsort(idx,kind='stable'); cuts=np.flatnonzero(np.diff(idx[order]))+1
+    for ids in np.split(order,cuts):
+        if len(ids)<2: continue
+        a=normals[ids]
+        # Unique normals avoid bias from arbitrary triangulation of flat regions.
+        unique=np.unique(np.round(a,7),axis=0)
+        if len(unique)==1: continue
+        b=(a@unique.T>=.76604444)@unique
+        result[ids]=b/np.maximum(np.linalg.norm(b,axis=1)[:,None],1e-15)
+    return np.ascontiguousarray(np.column_stack((pts,result)),dtype=np.float32)
+
+class Viewport(OpenGLFrame):
+    def __init__(self,parent,on_ready=None,**kw):
+        self.on_ready=on_ready; self.gpu={}; self.pending=None; self.parts={}
+        self.yaw=-24.; self.pitch=18.; self.zoom=1.; self.pan=np.zeros(2)
+        self.center=np.zeros(3); self.span=300.; self.selection='Сборка'
+        self.wire=False; self.light=False; self.exploded=False
+        self._drag=None; self._requested=False; self._ready=False; self.driver=''
+        super().__init__(parent,**kw)
+        self.animate=0
+        self.bind('<ButtonPress-1>',lambda e:self.start(e,'orbit'))
+        self.bind('<ButtonPress-2>',lambda e:self.start(e,'pan'))
+        self.bind('<ButtonPress-3>',lambda e:self.start(e,'pan'))
+        for b in (1,2,3):
+            self.bind(f'<B{b}-Motion>',self.move)
+            self.bind(f'<ButtonRelease-{b}>',lambda e:setattr(self,'_drag',None))
+        self.bind('<MouseWheel>',self.wheel)
+        self.bind('<Button-4>',lambda e:self.scale(.88))
+        self.bind('<Button-5>',lambda e:self.scale(1.14))
+        self.bind('<Double-Button-1>',lambda e:self.fit())
+    def initgl(self):
+        if not self._ready:
+            gl.glEnable(gl.GL_DEPTH_TEST)
+            gl.glDepthFunc(gl.GL_LEQUAL)
+            gl.glEnable(gl.GL_NORMALIZE)
+            gl.glShadeModel(gl.GL_SMOOTH)
+            gl.glEnable(gl.GL_COLOR_MATERIAL)
+            gl.glColorMaterial(gl.GL_FRONT_AND_BACK,gl.GL_AMBIENT_AND_DIFFUSE)
+            gl.glLightModeli(gl.GL_LIGHT_MODEL_TWO_SIDE,gl.GL_TRUE)
+            gl.glLightModelfv(gl.GL_LIGHT_MODEL_AMBIENT,(.26,.26,.29,1))
+            gl.glClearColor(.075,.09,.12,1)
+            gl.glEnable(gl.GL_LIGHTING)
+            for light,diffuse in ((gl.GL_LIGHT0,(.87,.86,.82,1)),(gl.GL_LIGHT1,(.35,.43,.57,1))):
+                gl.glEnable(light)
+                gl.glLightfv(light,gl.GL_DIFFUSE,diffuse)
+                gl.glLightfv(light,gl.GL_SPECULAR,(.25,.25,.25,1))
+            if gl.glGetIntegerv(gl.GL_DEPTH_BITS)<16:
+                raise RuntimeError('OpenGL: недостаточный буфер глубины')
+            try:
+                if gl.glGetIntegerv(gl.GL_SAMPLES)>0: gl.glEnable(gl.GL_MULTISAMPLE)
+            except Exception: pass
+            renderer=gl.glGetString(gl.GL_RENDERER)
+            self.driver=renderer.decode(errors='replace') if renderer else 'OpenGL'
+            self._ready=True
+            if self.on_ready: self.after_idle(lambda:self.on_ready(self.driver))
+        self.request()
+    def request(self):
+        if not self._requested:
+            self._requested=True; self.after(12,self.draw_once)
+    def draw_once(self):
+        self._requested=False
+        if self._ready and self.winfo_ismapped():
+            self.tkMakeCurrent(); self.redraw(); self.tkSwapBuffers()
+    def set_parts(self,parts,reset=True):
+        self.pending=parts
+        if reset and parts:
+            lo=np.min([a[:,:3].min(0) for a in parts.values()],axis=0)
+            hi=np.max([a[:,:3].max(0) for a in parts.values()],axis=0)
+            self.center=(lo+hi)/2; self.span=max(float(np.linalg.norm(hi-lo)),1)
+            self.fit()
+        self.request()
+    def fit(self):
+        self.zoom=1.; self.pan[:]=0.; self.request()
+    def orient(self,yaw,pitch):
+        self.yaw=yaw; self.pitch=pitch; self.fit()
+    def start(self,e,mode):
+        self._drag=(e.x,e.y,mode)
+    def move(self,e):
+        if not self._drag:return
+        x,y,mode=self._drag; dx=e.x-x; dy=e.y-y; self._drag=(e.x,e.y,mode)
+        if mode=='orbit':
+            self.yaw+=dx*.42; self.pitch=float(np.clip(self.pitch+dy*.42,-89,89))
+        else:
+            scale=self.span*self.zoom/max(1,min(self.winfo_width(),self.winfo_height()))
+            self.pan+=np.array([dx,-dy])*scale
+        self.request()
+    def wheel(self,e): self.scale(.88**(e.delta/120))
+    def scale(self,f): self.zoom=float(np.clip(self.zoom*f,.025,30)); self.request()
+    def options(self,selection,exploded,light,wire):
+        self.selection=selection; self.exploded=exploded; self.light=light; self.wire=wire; self.request()
+    def upload(self):
+        if self.pending is None:return
+        for vbo,count,data in self.gpu.values():
+            if vbo: gl.glDeleteBuffers(1,[vbo])
+        self.gpu={}; self.parts=self.pending; self.pending=None
+        for name,a in self.parts.items():
+            vbo=0
+            try:
+                if gl.glGenBuffers:
+                    vbo=int(gl.glGenBuffers(1)); gl.glBindBuffer(gl.GL_ARRAY_BUFFER,vbo)
+                    gl.glBufferData(gl.GL_ARRAY_BUFFER,a.nbytes,a,gl.GL_STATIC_DRAW)
+                    gl.glBindBuffer(gl.GL_ARRAY_BUFFER,0)
+            except Exception:
+                if vbo:
+                    try: gl.glDeleteBuffers(1,[vbo]); gl.glBindBuffer(gl.GL_ARRAY_BUFFER,0)
+                    except Exception: pass
+                vbo=0
+            self.gpu[name]=(vbo,len(a),a)
+    def draw_mesh(self,item):
+        vbo,count,a=item
+        if vbo:
+            gl.glBindBuffer(gl.GL_ARRAY_BUFFER,vbo)
+            gl.glVertexPointer(3,gl.GL_FLOAT,24,ctypes.c_void_p(0))
+            gl.glNormalPointer(gl.GL_FLOAT,24,ctypes.c_void_p(12))
+        else:
+            # Compatibility path for Windows generic OpenGL / remote desktop.
+            gl.glVertexPointer(3,gl.GL_FLOAT,0,np.ascontiguousarray(a[:,:3]))
+            gl.glNormalPointer(gl.GL_FLOAT,0,np.ascontiguousarray(a[:,3:]))
+        gl.glDrawArrays(gl.GL_TRIANGLES,0,count)
+        if vbo:gl.glBindBuffer(gl.GL_ARRAY_BUFFER,0)
+    def redraw(self):
+        if not self._ready:return
+        self.upload()
+        w=max(1,self.winfo_width()); h=max(1,self.winfo_height())
+        gl.glViewport(0,0,w,h)
+        gl.glClear(gl.GL_COLOR_BUFFER_BIT|gl.GL_DEPTH_BUFFER_BIT)
+        s=self.span*self.zoom*.57; aspect=w/h
+        sx=s*max(1,aspect); sy=s*max(1,1/aspect)
+        gl.glMatrixMode(gl.GL_PROJECTION); gl.glLoadIdentity()
+        gl.glOrtho(-sx,sx,-sy,sy,-self.span*40,self.span*40)
+        gl.glMatrixMode(gl.GL_MODELVIEW); gl.glLoadIdentity()
+        gl.glLightfv(gl.GL_LIGHT0,gl.GL_POSITION,(-.55,.8,1.,0))
+        gl.glLightfv(gl.GL_LIGHT1,gl.GL_POSITION,(.85,-.2,.35,0))
+        gl.glTranslatef(float(self.pan[0]),float(self.pan[1]),0)
+        gl.glRotatef(self.pitch,1,0,0); gl.glRotatef(self.yaw,0,1,0)
+        gl.glTranslatef(*(-self.center))
+        gl.glEnableClientState(gl.GL_VERTEX_ARRAY); gl.glEnableClientState(gl.GL_NORMAL_ARRAY)
+        selected={'Корпус':'01_body','Лицевая панель':'02_front','Задняя крышка':'03_back'}.get(self.selection)
+        for name,item in self.gpu.items():
+            if selected and name!=selected:continue
+            if self.selection=='Второй слой' and not name.startswith('layer_'):continue
+            gl.glPushMatrix()
+            if self.exploded and not selected:
+                gl.glTranslatef(0,0,{'body':0,'front':30,'back':-30}[name.split('_')[-1]])
+            front=name.endswith('front'); body=name.endswith('body')
+            color=(.95,.88,.72) if front else (.22,.27,.32) if body else (.52,.60,.66)
+            gl.glColor4f(*color,1); gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_SPECULAR,(.16,.16,.16,1)); gl.glMaterialf(gl.GL_FRONT_AND_BACK,gl.GL_SHININESS,36)
+            gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_EMISSION,(.75,.56,.28,1) if front and self.light else (0,0,0,1))
+            self.draw_mesh(item)
+            if self.wire:
+                gl.glDisable(gl.GL_LIGHTING); gl.glColor3f(.15,.75,.85)
+                gl.glEnable(gl.GL_POLYGON_OFFSET_LINE); gl.glPolygonOffset(-1,-1)
+                gl.glPolygonMode(gl.GL_FRONT_AND_BACK,gl.GL_LINE); self.draw_mesh(item)
+                gl.glPolygonMode(gl.GL_FRONT_AND_BACK,gl.GL_FILL); gl.glDisable(gl.GL_POLYGON_OFFSET_LINE); gl.glEnable(gl.GL_LIGHTING)
+            gl.glPopMatrix()
+        gl.glDisableClientState(gl.GL_NORMAL_ARRAY); gl.glDisableClientState(gl.GL_VERTEX_ARRAY)
+        gl.glFlush()
