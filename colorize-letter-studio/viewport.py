@@ -30,7 +30,7 @@ class Viewport(OpenGLFrame):
         self.yaw=-24.; self.pitch=18.; self.zoom=1.; self.pan=np.zeros(2)
         self.center=np.zeros(3); self.span=300.; self.selection='Сборка'
         self.wire=False; self.light=False; self.exploded=False; self.lighting='Лицевая'; self.xray=False
-        self._drag=None; self._requested=False; self._ready=False; self.driver=''; self.fbo=0; self.fbo_color=0; self.fbo_depth=0; self.fbo_size=(0,0); self.msaa_failed=False
+        self.presentation=None; self.texture_pending=False; self.textures=[]; self.render_mode=False; self.night=False; self.led_visible=False; self.tint=(1.,.83,.57); self.halo_tint=(.12,.66,1.); self.power=1.; self.materials={}; self._drag=None; self._requested=False; self._ready=False; self.driver=''; self.fbo=0; self.fbo_color=0; self.fbo_depth=0; self.fbo_size=(0,0); self.msaa_failed=False
         super().__init__(parent,**kw)
         self.animate=0
         self.bind('<ButtonPress-1>',lambda e:self.start(e,'orbit'))
@@ -103,6 +103,55 @@ class Viewport(OpenGLFrame):
     def scale(self,f): self.zoom=float(np.clip(self.zoom*f,.025,30)); self.request()
     def options(self,selection,exploded,light,wire,lighting='Лицевая',xray=False):
         self.selection=selection; self.exploded=exploded; self.light=light; self.wire=wire; self.lighting=lighting; self.xray=xray; self.request()
+    def set_presentation(self,scene):
+        self.presentation=scene; self.texture_pending=True; self.request()
+    def render_options(self,mode,night,leds,tint,halo,power,materials):
+        self.render_mode=mode; self.night=night; self.led_visible=leds
+        self.tint=tint; self.halo_tint=halo; self.power=power; self.materials=materials; self.request()
+    def upload_textures(self):
+        if not self.texture_pending:return
+        self.texture_pending=False
+        if self.textures: gl.glDeleteTextures(self.textures)
+        self.textures=[]
+        if not self.presentation:return
+        for a in self.presentation[2]:
+            t=int(gl.glGenTextures(1)); self.textures.append(t)
+            gl.glBindTexture(gl.GL_TEXTURE_2D,t)
+            gl.glTexParameteri(gl.GL_TEXTURE_2D,gl.GL_TEXTURE_MIN_FILTER,gl.GL_LINEAR)
+            gl.glTexParameteri(gl.GL_TEXTURE_2D,gl.GL_TEXTURE_MAG_FILTER,gl.GL_LINEAR)
+            gl.glTexImage2D(gl.GL_TEXTURE_2D,0,gl.GL_RGBA,a.shape[1],a.shape[0],0,gl.GL_RGBA,gl.GL_UNSIGNED_BYTE,a)
+        gl.glBindTexture(gl.GL_TEXTURE_2D,0)
+    def wall_quad(self,bounds,z):
+        a,b,c,d=bounds
+        gl.glBegin(gl.GL_QUADS)
+        for u,v,x,y in ((0,0,a,b),(1,0,c,b),(1,1,c,d),(0,1,a,d)):
+            gl.glTexCoord2f(u,v); gl.glVertex3f(x,y,z)
+        gl.glEnd()
+    def draw_wall(self):
+        if not self.presentation or not self.render_mode or self.exploded or self.xray or self.selection!='Сборка': return
+        # Draw wall only when looking from the front; rear inspection remains possible.
+        if np.cos(np.radians(self.yaw))*np.cos(np.radians(self.pitch))<0:return
+        bounds,z,_,_,_=self.presentation
+        gl.glDisable(gl.GL_LIGHTING); gl.glDisable(gl.GL_TEXTURE_2D)
+        gl.glColor3f(*((.075,.085,.105) if self.night else (.53,.55,.57)))
+        self.wall_quad(bounds,z-.3)
+        gl.glEnable(gl.GL_BLEND); gl.glEnable(gl.GL_TEXTURE_2D); gl.glDepthMask(gl.GL_FALSE)
+        if len(self.textures)==2:
+            gl.glBindTexture(gl.GL_TEXTURE_2D,self.textures[1]); gl.glBlendFunc(gl.GL_SRC_ALPHA,gl.GL_ONE_MINUS_SRC_ALPHA)
+            gl.glColor4f(0,0,0,.65); self.wall_quad(bounds,z-.2)
+            if self.light and self.lighting in ('Контражурная','Двойная','Полное свечение'):
+                gl.glBindTexture(gl.GL_TEXTURE_2D,self.textures[0]); gl.glBlendFunc(gl.GL_SRC_ALPHA,gl.GL_ONE)
+                gl.glColor4f(*self.halo_tint,min(1.,self.power*(1. if self.night else .45))); self.wall_quad(bounds,z-.1)
+        gl.glDepthMask(gl.GL_TRUE); gl.glDisable(gl.GL_BLEND); gl.glDisable(gl.GL_TEXTURE_2D); gl.glBindTexture(gl.GL_TEXTURE_2D,0); gl.glEnable(gl.GL_LIGHTING)
+    def screenshot(self,path):
+        from PIL import Image
+        if not self._ready:return False
+        self.tkMakeCurrent(); self.redraw()
+        w,h=self.winfo_width(),self.winfo_height()
+        gl.glReadBuffer(gl.GL_BACK); gl.glPixelStorei(gl.GL_PACK_ALIGNMENT,1)
+        raw=gl.glReadPixels(0,0,w,h,gl.GL_RGB,gl.GL_UNSIGNED_BYTE)
+        Image.frombytes('RGB',(w,h),raw).transpose(Image.Transpose.FLIP_TOP_BOTTOM).save(path)
+        self.tkSwapBuffers(); return True
     def upload(self):
         if self.pending is None:return
         for vbo,count,data in self.gpu.values():
@@ -168,10 +217,11 @@ class Viewport(OpenGLFrame):
             return False
     def redraw(self):
         if not self._ready:return
-        self.upload()
+        self.upload(); self.upload_textures()
         w=max(1,self.winfo_width()); h=max(1,self.winfo_height())
         msaa=self.setup_msaa(w,h)
         gl.glViewport(0,0,w,h)
+        gl.glClearColor(*((.025,.03,.045,1) if self.render_mode and self.night else (.075,.09,.12,1)))
         gl.glClear(gl.GL_COLOR_BUFFER_BIT|gl.GL_DEPTH_BUFFER_BIT)
         s=self.span*self.zoom*.57; aspect=w/h
         sx=s*max(1,aspect); sy=s*max(1,1/aspect)
@@ -183,9 +233,24 @@ class Viewport(OpenGLFrame):
         gl.glTranslatef(float(self.pan[0]),float(self.pan[1]),0)
         gl.glRotatef(self.pitch,1,0,0); gl.glRotatef(self.yaw,0,1,0)
         gl.glTranslatef(*(-self.center))
+        self.draw_wall()
+        # Optional local preview lights, positioned at actual module coordinates.
+        maxlights=min(8,int(gl.glGetIntegerv(gl.GL_MAX_LIGHTS)))
+        pts=self.presentation[4] if self.presentation else []
+        show_internal=self.led_visible or self.xray or self.exploded or '02_front' not in self.gpu
+        chosen=pts[::max(1,int(np.ceil(len(pts)/max(1,maxlights-2))))][:max(0,maxlights-2)]
+        for i in range(2,maxlights):
+            l=gl.GL_LIGHT0+i
+            if self.render_mode and self.light and show_internal and i-2<len(chosen):
+                x,y,z=chosen[i-2]; gl.glEnable(l); gl.glLightfv(l,gl.GL_POSITION,(x,y,z,1))
+                gl.glLightfv(l,gl.GL_DIFFUSE,tuple(min(1,v*self.power*.7) for v in self.tint)+(1,))
+                gl.glLightf(l,gl.GL_CONSTANT_ATTENUATION,1.); gl.glLightf(l,gl.GL_QUADRATIC_ATTENUATION,.0015)
+            else: gl.glDisable(l)
         gl.glEnableClientState(gl.GL_VERTEX_ARRAY); gl.glEnableClientState(gl.GL_NORMAL_ARRAY)
         selected={'Корпус':'01_body','Лицевая панель':'02_front','Задняя крышка':'03_back'}.get(self.selection)
         for name,item in self.gpu.items():
+            preview=name.startswith('preview_led_')
+            if preview and (not show_internal or self.selection!='Сборка'):continue
             if selected and name!=selected:continue
             if self.selection=='Второй слой' and not (name.startswith('layer_') or name=='05_layer_front'):continue
             if self.selection=='Монтаж / полки' and not any(k in name for k in ('seat','spacer','second_back')):continue
@@ -193,9 +258,13 @@ class Viewport(OpenGLFrame):
             gl.glPushMatrix()
             if self.exploded and not selected:
                 gl.glTranslatef(0,0,({'body':0,'front':30,'back':-30,'seat':0}.get(name.split('_')[-1],-35)))
-            front=name.endswith('front'); body=name.endswith('body')
+            front=name.endswith('front'); body=name.endswith('body'); lens=name=='preview_led_lens'
             color=(.95,.88,.72) if front else (.22,.27,.32) if body else (.52,.60,.66)
-            gl.glColor4f(*color,1); gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_SPECULAR,(.16,.16,.16,1)); gl.glMaterialf(gl.GL_FRONT_AND_BACK,gl.GL_SHININESS,36)
+            if preview: color=(.95,.85,.55) if lens else (.18,.42,.25)
+            mat=self.materials.get('face' if front else 'body' if body else 'rear','PETG')
+            spec,shine={'Акрил':(.55,80),'Алюминий':(.72,100),'Алюкобонд':(.48,65),'ПВХ':(.12,12),'PETG':(.25,35),'PLA':(.12,18),'ASA':(.18,24)}.get(mat,(.2,30))
+            if mat=='Алюминий' and not preview: color=(.66,.69,.73)
+            gl.glColor4f(*color,1); gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_SPECULAR,(spec,spec,spec,1)); gl.glMaterialf(gl.GL_FRONT_AND_BACK,gl.GL_SHININESS,shine)
             emission=(0,0,0,1)
             if self.light:
                 if front and self.lighting in ('Лицевая','Двойная','Полное свечение'): emission=(.75,.56,.28,1)
@@ -203,6 +272,13 @@ class Viewport(OpenGLFrame):
                 elif body and self.lighting in ('Боковая','Полное свечение'): emission=(.15,.60,.75,1)
                 elif name.endswith('back') and self.lighting in ('Контражурная','Двойная'): emission=(.04,.44,.64,1)
                 elif body and self.lighting=='Контурная': emission=(.08,.36,.44,1)
+            if self.render_mode and self.light:
+                if lens or (front and self.lighting in ('Лицевая','Двойная','Полное свечение','RGB')):
+                    emission=tuple(min(1,v*self.power) for v in self.tint)+(1,)
+                elif body and self.lighting in ('Боковая','Полное свечение','Контурная'):
+                    emission=tuple(min(1,v*self.power*.8) for v in self.tint)+(1,)
+                elif name.endswith('back') and self.lighting in ('Контражурная','Двойная'):
+                    emission=(0,0,0,1)
             gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_EMISSION,emission)
             self.draw_mesh(item)
             if self.wire:
