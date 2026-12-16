@@ -27,10 +27,17 @@ class FlattenPen(BasePen):
     def _lineTo(self,p): self.current.append(p)
     def _curveToOne(self,a,b,c):
         p=np.array(self.current[-1]); a,b,c=map(np.array,(a,b,c))
-        for t in np.linspace(0,1,49)[1:]: self.current.append(tuple((1-t)**3*p+3*(1-t)**2*t*a+3*(1-t)*t*t*b+t**3*c))
+        for t in np.linspace(0,1,self.steps(p,a,b,c)+1)[1:]: self.current.append(tuple((1-t)**3*p+3*(1-t)**2*t*a+3*(1-t)*t*t*b+t**3*c))
     def _qCurveToOne(self,a,b):
         p=np.array(self.current[-1]); a,b=map(np.array,(a,b))
-        for t in np.linspace(0,1,33)[1:]: self.current.append(tuple((1-t)**2*p+2*(1-t)*t*a+t*t*b))
+        for t in np.linspace(0,1,self.steps(p,a,b)+1)[1:]: self.current.append(tuple((1-t)**2*p+2*(1-t)*t*a+t*t*b))
+    @staticmethod
+    def steps(*pts):
+        # Resolution by turning angle, not fixed excessive subdivisions of tiny curves.
+        vectors=[b-a for a,b in zip(pts,pts[1:])]
+        dirs=[v/np.linalg.norm(v) for v in vectors if np.linalg.norm(v)>1e-10]
+        turn=sum(math.acos(float(np.clip(np.dot(a,b),-1,1))) for a,b in zip(dirs,dirs[1:]))
+        return max(6,min(128,int(math.ceil(turn/math.radians(1.5)))+4))
     def _closePath(self):
         if len(self.current)>=3: self.rings.append(self.current)
         self.current=[]
@@ -79,7 +86,7 @@ def svg_geometry(path):
         elif tag=='rect':
             x,y,w,h=f('x'),f('y'),f('width'),f('height'); rings=[[(x,y),(x+w,y),(x+w,y+h),(x,y+h)]]
         elif tag in ('circle','ellipse'):
-            x,y=f('cx'),f('cy'); rx=f('r') if tag=='circle' else f('rx'); ry=rx if tag=='circle' else f('ry'); rings=[[(x+rx*math.cos(a),y+ry*math.sin(a)) for a in np.linspace(0,2*math.pi,192,endpoint=False)]]
+            x,y=f('cx'),f('cy'); rx=f('r') if tag=='circle' else f('rx'); ry=rx if tag=='circle' else f('ry'); rings=[[(x+rx*math.cos(a),y+ry*math.sin(a)) for a in np.linspace(0,2*math.pi,360,endpoint=False)]]
         if rings:
             shapes.append(contours([[t.transformPoint(p) for p in r] for r in rings]))
         for child in e: walk(child,t)
@@ -110,7 +117,7 @@ def normalized(g,height,rounding=0):
     if d<=b: raise ValueError('Нулевая высота контура.')
     g=affinity.scale(affinity.translate(g,-a,-b),height/(d-b),height/(d-b),origin=(0,0))
     if rounding>0:
-        g=clean(g.buffer(-rounding,quad_segs=12).buffer(rounding,quad_segs=12).buffer(rounding,quad_segs=12).buffer(-rounding,quad_segs=12))
+        g=clean(g.buffer(-rounding,quad_segs=24).buffer(rounding,quad_segs=24).buffer(rounding,quad_segs=24).buffer(-rounding,quad_segs=24))
         if g.is_empty: raise ValueError('Слишком большой радиус скругления.')
         a,b,c,d=g.bounds; g=affinity.scale(affinity.translate(g,-a,-b),height/(d-b),height/(d-b),origin=(0,0))
     return g
@@ -136,19 +143,19 @@ def design(g,height=300,wall=1,depth=50,front=3,back=2.4,gap=.3,rounding=1.0,ova
     if gap>=wall: raise ValueError('Отступ крышки должен быть меньше толщины стенки, иначе нет опоры.')
     if depth<=front+back: raise ValueError('Глубина слишком мала.')
     p=normalized(g,height,rounding)
-    inner=clean(p.buffer(-wall,quad_segs=12));
+    inner=clean(p.buffer(-wall,quad_segs=24));
     if inner.is_empty: raise ValueError('Слишком толстая стенка для данного контура.')
     for component in polygons(p):
         if component.intersection(inner).is_empty: raise ValueError('В контуре есть слишком узкая отдельная деталь.')
     shell=clean(p.difference(inner))
-    cap=clean(p.buffer(-gap,quad_segs=12)) if gap else p
+    cap=clean(p.buffer(-gap,quad_segs=24)) if gap else p
     if cap.is_empty: raise ValueError('Зазор слишком большой.')
     rear=cap; holes=[]
     if oval:
         x0,y0,x1,y1=rear.bounds; safe=rear.buffer(-3)
         for y in np.arange(y0+12,y1,25):
             for x in np.arange(x0+12,x1,25):
-                e=affinity.scale(Point(x,y).buffer(1,quad_segs=12),4,9,origin=(x,y))
+                e=affinity.scale(Point(x,y).buffer(1,quad_segs=24),4,9,origin=(x,y))
                 if safe.covers(e): holes.append(e)
         if holes: rear=clean(rear.difference(unary_union(holes)))
     # Caps are glued onto the ends, not press fit. Gap is a small perimeter inset.
