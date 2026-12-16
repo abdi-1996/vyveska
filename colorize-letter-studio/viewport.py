@@ -11,7 +11,8 @@ def smooth_data(tri):
     n=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
     n/=np.maximum(np.linalg.norm(n,axis=1)[:,None],1e-15)
     pts=tri.reshape(-1,3)
-    _,idx=np.unique(np.round(pts,6),axis=0,return_inverse=True)
+    _,idx=np.unique(np.round(pts,5),axis=0,return_inverse=True)
+    idx=idx.reshape(-1)
     normals=np.repeat(n,3,axis=0); result=normals.copy()
     order=np.argsort(idx,kind='stable'); cuts=np.flatnonzero(np.diff(idx[order]))+1
     for ids in np.split(order,cuts):
@@ -30,7 +31,7 @@ class Viewport(OpenGLFrame):
         self.yaw=-24.; self.pitch=18.; self.zoom=1.; self.pan=np.zeros(2)
         self.center=np.zeros(3); self.span=300.; self.selection='Сборка'
         self.wire=False; self.light=False; self.exploded=False; self.lighting='Лицевая'; self.xray=False
-        self.presentation=None; self.texture_pending=False; self.textures=[]; self.render_mode=False; self.night=False; self.led_visible=False; self.tint=(1.,.83,.57); self.halo_tint=(.12,.66,1.); self.power=1.; self.materials={}; self._drag=None; self._requested=False; self._ready=False; self.driver=''; self.fbo=0; self.fbo_color=0; self.fbo_depth=0; self.fbo_size=(0,0); self.msaa_failed=False
+        self.presentation=None; self.texture_pending=False; self.textures=[]; self.render_mode=False; self.night=False; self.led_visible=False; self.tint=(1.,.83,.57); self.halo_tint=(.12,.66,1.); self.power=1.; self.materials={}; self._drag=None; self._requested=False; self._ready=False; self.driver=''; self.shader=0; self.shader_uniforms={}; self.fbo=0; self.fbo_color=0; self.fbo_depth=0; self.fbo_size=(0,0); self.msaa_failed=False
         super().__init__(parent,**kw)
         self.animate=0
         self.bind('<ButtonPress-1>',lambda e:self.start(e,'orbit'))
@@ -53,7 +54,7 @@ class Viewport(OpenGLFrame):
             gl.glColorMaterial(gl.GL_FRONT_AND_BACK,gl.GL_AMBIENT_AND_DIFFUSE)
             gl.glLightModeli(gl.GL_LIGHT_MODEL_TWO_SIDE,gl.GL_TRUE)
             gl.glLightModelfv(gl.GL_LIGHT_MODEL_AMBIENT,(.26,.26,.29,1))
-            gl.glClearColor(.075,.09,.12,1)
+            gl.glClearColor(.062,.078,.105,1)
             gl.glEnable(gl.GL_LIGHTING)
             for light,diffuse in ((gl.GL_LIGHT0,(.87,.86,.82,1)),(gl.GL_LIGHT1,(.35,.43,.57,1))):
                 gl.glEnable(light)
@@ -66,9 +67,54 @@ class Viewport(OpenGLFrame):
             except Exception: pass
             renderer=gl.glGetString(gl.GL_RENDERER)
             self.driver=renderer.decode(errors='replace') if renderer else 'OpenGL'
+            self.init_shader()
             self._ready=True
             if self.on_ready: self.after_idle(lambda:self.on_ready(self.driver))
         self.request()
+    def init_shader(self):
+        # Compatibility GLSL, normal interpolation and per-pixel studio lighting.
+        try:
+            from OpenGL.GL.shaders import compileShader, compileProgram
+            v="""#version 120
+varying vec3 N;
+varying vec3 P;
+void main(){
+    N=gl_NormalMatrix*gl_Normal;
+    P=vec3(gl_ModelViewMatrix*gl_Vertex);
+    gl_Position=ftransform();
+}"""
+            f="""#version 120
+varying vec3 N;
+varying vec3 P;
+uniform vec3 base;
+uniform float gloss;
+uniform float shiny;
+uniform vec3 emit;
+void main(){
+    vec3 n=normalize(N);
+    if(!gl_FrontFacing)n=-n;
+    vec3 l1=normalize(vec3(-.45,.7,1.0));
+    vec3 l2=normalize(vec3(.85,-.3,.55));
+    vec3 l3=normalize(vec3(-.3,-.6,-.7));
+    vec3 v=vec3(0.,0.,1.);
+    float diffuse=.30+.50*max(dot(n,l1),0.)+.24*max(dot(n,l2),0.)+.12*max(dot(n,l3),0.);
+    float spec=gloss*(.28*pow(max(dot(n,normalize(l1+v)),0.),shiny)+.12*pow(max(dot(n,normalize(l2+v)),0.),shiny));
+    vec3 c=base*diffuse+spec+emit;
+    gl_FragColor=vec4(clamp(c,0.,1.),1.);
+}"""
+            self.shader=compileProgram(compileShader(v,gl.GL_VERTEX_SHADER),compileShader(f,gl.GL_FRAGMENT_SHADER))
+            self.shader_uniforms={n:gl.glGetUniformLocation(self.shader,n) for n in ('base','gloss','shiny','emit')}
+        except Exception:
+            self.shader=0
+    def draw_studio(self,item,color,spec,shine,emission):
+        if not self.shader or self.render_mode:
+            self.draw_mesh(item); return
+        gl.glUseProgram(self.shader)
+        try:
+            u=self.shader_uniforms
+            gl.glUniform3f(u['base'],*color); gl.glUniform1f(u['gloss'],spec); gl.glUniform1f(u['shiny'],shine); gl.glUniform3f(u['emit'],*emission[:3])
+            self.draw_mesh(item)
+        finally: gl.glUseProgram(0)
     def request(self):
         if not self._requested:
             self._requested=True; self.after(12,self.draw_once)
@@ -221,12 +267,12 @@ class Viewport(OpenGLFrame):
         w=max(1,self.winfo_width()); h=max(1,self.winfo_height())
         msaa=self.setup_msaa(w,h)
         gl.glViewport(0,0,w,h)
-        gl.glClearColor(*((.025,.03,.045,1) if self.render_mode and self.night else (.075,.09,.12,1)))
+        gl.glClearColor(*((.025,.03,.045,1) if self.render_mode and self.night else (.062,.078,.105,1)))
         gl.glClear(gl.GL_COLOR_BUFFER_BIT|gl.GL_DEPTH_BUFFER_BIT)
         s=self.span*self.zoom*.57; aspect=w/h
         sx=s*max(1,aspect); sy=s*max(1,1/aspect)
         gl.glMatrixMode(gl.GL_PROJECTION); gl.glLoadIdentity()
-        gl.glOrtho(-sx,sx,-sy,sy,-self.span*40,self.span*40)
+        gl.glOrtho(-sx,sx,-sy,sy,-self.span*4,self.span*4)
         gl.glMatrixMode(gl.GL_MODELVIEW); gl.glLoadIdentity()
         gl.glLightfv(gl.GL_LIGHT0,gl.GL_POSITION,(-.55,.8,1.,0))
         gl.glLightfv(gl.GL_LIGHT1,gl.GL_POSITION,(.85,-.2,.35,0))
@@ -280,7 +326,7 @@ class Viewport(OpenGLFrame):
                 elif name.endswith('back') and self.lighting in ('Контражурная','Двойная'):
                     emission=(0,0,0,1)
             gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_EMISSION,emission)
-            self.draw_mesh(item)
+            self.draw_studio(item,color,spec,shine,emission)
             if self.wire:
                 gl.glDisable(gl.GL_LIGHTING); gl.glColor3f(.15,.75,.85)
                 gl.glEnable(gl.GL_POLYGON_OFFSET_LINE); gl.glPolygonOffset(-1,-1)
