@@ -15,16 +15,16 @@ BASE=Path(__file__).resolve().parent
 BG='#10141c'; PANEL='#181f2a'; FG='#e6edf6'; ACCENT='#32c5d5'
 class Studio(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Colorize Letter Studio 4.1 Studio | Конструктор вывесок'); self.geometry('1500x900'); self.minsize(1040,650); self.configure(bg=BG)
+        super().__init__(); self.title('Colorize Letter Studio 4.2 Assembly | Конструктор вывесок'); self.geometry('1500x900'); self.minsize(1040,650); self.configure(bg=BG)
         self.source=None; self.overlay=None; self.font=None; self.source_name='Текст'; self.result=None; self.job=None
         self.pool=ThreadPoolExecutor(max_workers=1); self.build_key=None; self.pending_build=None; self.export_pending=False; self.wire=tk.BooleanVar(value=False); self.driver='OpenGL'; self.protocol('WM_DELETE_WINDOW',self.close)
         theme(ttk.Style(self))
         self.option_add('*TCombobox*Listbox.background','#202a37'); self.option_add('*TCombobox*Listbox.foreground',FG); self.option_add('*TCombobox*Listbox.selectBackground','#12606e'); self.option_add('*TCombobox*Listbox.selectForeground','#ffffff')
         self.rebuild_timer=None
-        self.vars={k:tk.StringVar(value=v) for k,v in dict(text='A',height='300',wall='1',depth='60',front='3',back='2.4',gap='0.3',rounding='1',mode='Прямой',radius='2',pitch='35',margin='5',bed='400',price='5500',ledprice='150',ledw='0.72',overlayheight='100',overlaydepth='18',overlayx='90',overlayy='70').items()}; self.vars.update({k:tk.StringVar(value=str(v)) for k,v in DEFAULTS.items()}); self.vars.update({k:tk.StringVar(value=v) for k,v in dict(render_mode='CAD',night='День',kelvin='4000',power='1.0',tint='#fff1d5',halo='#44aaff',light_color='Температура').items()}); self.led_visible=tk.BooleanVar(value=False); self.preset=tk.StringVar(value='Классическая'); self.oval=tk.BooleanVar(value=False); self.split=tk.BooleanVar(value=False); self.light=tk.BooleanVar(value=False); self.overlay_label=tk.StringVar(value='Нет дополнительного контура'); self.exploded=tk.BooleanVar(value=False); self.view=tk.StringVar(value='Сборка'); self.status=tk.StringVar(value='Готов к работе'); self.info=tk.StringVar(value=''); self.source_label=tk.StringVar(value='Источник: текст')
-        header=tk.Frame(self,bg=BG); header.pack(fill='x',padx=18,pady=12); tk.Label(header,text='COLORIZE',font=('Segoe UI',23,'bold'),fg=ACCENT,bg=BG).pack(side='left'); tk.Label(header,text='  LETTER STUDIO  /  4.1 Studio',font=('Segoe UI',15),fg=FG,bg=BG).pack(side='left'); ttk.Button(header,text='Экспорт STL + SVG',style='Accent.TButton',command=self.export).pack(side='right'); ttk.Button(header,text='Открыть SVG',command=self.open_svg).pack(side='right',padx=8)
-        main=tk.Frame(self,bg=BG); main.pack(fill='both',expand=True,padx=14,pady=(0,8)); left=tk.Frame(main,bg=PANEL,width=365); left.pack(side='left',fill='y',padx=(0,10)); left.pack_propagate(False); notebook=ttk.Notebook(left); notebook.pack(fill='both',expand=True); left=ttk.Frame(notebook); adv=ttk.Frame(notebook); notebook.add(left,text='Размеры'); notebook.add(adv,text='LED'); structure=ttk.Frame(notebook); notebook.add(structure,text='Форма'); render_tab=ttk.Frame(notebook); notebook.add(render_tab,text='Render'); right=tk.Frame(main,bg=BG); right.pack(side='left',fill='both',expand=True)
-        left=scroll_panel(left); adv=scroll_panel(adv); render_tab=scroll_panel(render_tab)
+        self.vars={k:tk.StringVar(value=v) for k,v in dict(text='A',height='300',wall='1',depth='60',front='3',back='2.4',gap='0.3',rounding='1',mode='Прямой',radius='2',pitch='35',margin='5',bed='400',price='5500',ledprice='150',ledw='0.72',overlayheight='100',overlaydepth='18',overlayx='90',overlayy='70',smooth='65').items()}; self.vars.update({k:tk.StringVar(value=str(v)) for k,v in DEFAULTS.items()}); self.vars.update({k:tk.StringVar(value=v) for k,v in dict(render_mode='CAD',night='День',kelvin='4000',power='1.0',tint='#fff1d5',halo='#44aaff',light_color='Температура').items()}); self.led_visible=tk.BooleanVar(value=False); self.preset=tk.StringVar(value='Классическая'); self.oval=tk.BooleanVar(value=False); self.split=tk.BooleanVar(value=False); self.light=tk.BooleanVar(value=False); self.overlay_label=tk.StringVar(value='Нет дополнительного контура'); self.exploded=tk.BooleanVar(value=False); self.view=tk.StringVar(value='Сборка'); self.status=tk.StringVar(value='Готов к работе'); self.info=tk.StringVar(value=''); self.source_label=tk.StringVar(value='Источник: текст')
+        header=tk.Frame(self,bg=BG); header.pack(fill='x',padx=18,pady=12); tk.Label(header,text='COLORIZE',font=('Segoe UI',23,'bold'),fg=ACCENT,bg=BG).pack(side='left'); tk.Label(header,text='  LETTER STUDIO  /  4.2 Assembly',font=('Segoe UI',15),fg=FG,bg=BG).pack(side='left'); ttk.Button(header,text='Экспорт STL + SVG',style='Accent.TButton',command=self.export).pack(side='right'); ttk.Button(header,text='Открыть SVG',command=self.open_svg).pack(side='right',padx=8)
+        main=tk.Frame(self,bg=BG); main.pack(fill='both',expand=True,padx=14,pady=(0,8)); left=tk.Frame(main,bg=PANEL,width=365); left.pack(side='left',fill='y',padx=(0,10)); left.pack_propagate(False); notebook=ttk.Notebook(left); notebook.pack(fill='both',expand=True); left=ttk.Frame(notebook); adv=ttk.Frame(notebook); notebook.add(left,text='Размеры'); notebook.add(adv,text='LED'); structure=ttk.Frame(notebook); notebook.add(structure,text='Форма'); joints_tab=ttk.Frame(notebook); notebook.add(joints_tab,text='Сборка'); render_tab=ttk.Frame(notebook); notebook.add(render_tab,text='Render'); right=tk.Frame(main,bg=BG); right.pack(side='left',fill='both',expand=True)
+        left=scroll_panel(left); adv=scroll_panel(adv); render_tab=scroll_panel(render_tab); joint_panel=scroll_panel(joints_tab)
         def heading(s): tk.Label(left,text=s,bg=PANEL,fg=ACCENT,font=('Segoe UI',11,'bold'),anchor='w').pack(fill='x',padx=13,pady=(12,5))
         heading('01 / КОНТУР'); tk.Label(left,textvariable=self.source_label,bg=PANEL,fg=FG,wraplength=270,justify='left').pack(anchor='w',padx=13); ttk.Entry(left,textvariable=self.vars['text']).pack(fill='x',padx=13,pady=5); r=ttk.Frame(left); r.pack(fill='x',padx=13); ttk.Button(r,text='Из текста',command=self.use_text).pack(side='left',expand=True,fill='x'); ttk.Button(r,text='Шрифт TTF',command=self.pick_font).pack(side='left',expand=True,fill='x',padx=(5,0)); ttk.Button(left,text='Пример A Wave',command=self.demo).pack(fill='x',padx=13,pady=5)
         heading('02 / РАЗМЕРЫ, ММ')
@@ -57,6 +57,15 @@ class Studio(tk.Tk):
         for k,t in [('face_material','Лицо'),('body_material','Борт'),('rear_material','Задник')]: combo(t,k,MATERIALS)
         ttk.Button(panel,text='Построить конструкцию',style='Accent.TButton',command=self.build).pack(fill='x',padx=10,pady=10)
         ttk.Button(panel,text='Проверка печати',command=self.print_check).pack(fill='x',padx=10,pady=6)
+        ttk.Label(joint_panel,text='СВЯЗАННЫЕ СОЕДИНЕНИЯ',foreground=ACCENT,font=('Segoe UI',11,'bold')).pack(anchor='w',padx=12,pady=(12,6))
+        for key,title in [('face_joint','Крепление лица'),('rear_joint','Крепление задника')]:
+            ttk.Label(joint_panel,text=title).pack(anchor='w',padx=12,pady=(8,2))
+            jcb=ttk.Combobox(joint_panel,textvariable=self.vars[key],values=JOINTS,state='readonly'); jcb.pack(fill='x',padx=12); jcb.bind('<<ComboboxSelected>>',lambda e:self.build())
+        for k,t in [('joint_depth','Глубина пояса, мм'),('joint_wall','Стенка пояса, мм'),('joint_clearance','Посадочный зазор на сторону, мм'),('screw_pitch','Шаг винтов M3, мм')]: field(joint_panel,k,t)
+        ttk.Label(joint_panel,text='Пояс — часть крышки, входит внутрь борта. Вставные крышки и юбки используют свой посадочный узел. Полки объединены с корпусом. Винты M3 — для плоских крышек; не для юбок и декоративных отверстий.',wraplength=300).pack(anchor='w',padx=12,pady=8)
+        ttk.Button(joint_panel,text='Показать разнесённую сборку',command=self.explode_preview).pack(fill='x',padx=12,pady=4)
+        ttk.Button(joint_panel,text='Разрез соединения (схема)',command=self.joint_diagram).pack(fill='x',padx=12,pady=4)
+        ttk.Button(joint_panel,text='Построить соединения',style='Accent.TButton',command=self.build).pack(fill='x',padx=12,pady=8)
         notebook.select(0)
         ttk.Label(adv,text='LED / СЕБЕСТОИМОСТЬ').pack(anchor='w',padx=10,pady=(8,4))
         for k,t in [('pitch','Шаг LED, мм'),('margin','Отступ центра LED, мм'),('ledw','Вт / модуль'),('ledprice','₸ / модуль'),('price','₸ / кг пластика')]: field(adv,k,t)
@@ -67,6 +76,7 @@ class Studio(tk.Tk):
         ttk.Label(render_tab,text='ВИЗУАЛИЗАЦИЯ / СВЕТ',foreground=ACCENT,font=('Segoe UI',11,'bold')).pack(anchor='w',padx=12,pady=12)
         def render_choice(title,key,choices):
             ttk.Label(render_tab,text=title).pack(anchor='w',padx=12); b=ttk.Combobox(render_tab,textvariable=self.vars[key],values=choices,state='readonly'); b.pack(fill='x',padx=12,pady=(3,9)); b.bind('<<ComboboxSelected>>',lambda e:self.render())
+        SliderField(render_tab,'smooth','Smooth · угол сглаживания, °',self.vars['smooth'],self.schedule_build)
         render_choice('Режим','render_mode',['CAD','Render']); render_choice('Окружение','night',['День','Ночь']); render_choice('Цвет света','light_color',['Температура','RGB'])
         for k,title in [('kelvin','Температура, K (2200–10000)'),('power','Яркость (0–3)')]:
             SliderField(render_tab,k,title,self.vars[k],self.render,live=True)
@@ -86,6 +96,25 @@ class Studio(tk.Tk):
         self.viewport=Viewport(right,on_ready=self.gpu_ready); self.viewport.pack(fill='both',expand=True)
         ttk.Button(bar,text='Вписать',command=self.viewport.fit).pack(side='right',padx=4)
         tk.Label(right,textvariable=self.info,bg=PANEL,fg=FG,anchor='w',font=('Segoe UI',11),padx=12,pady=10).pack(fill='x'); tk.Label(self,textvariable=self.status,bg=BG,fg='#a5bac9',anchor='w',padx=18,pady=5).pack(fill='x'); self.demo()
+    def explode_preview(self):
+        self.exploded.set(not self.exploded.get()); self.view.set('Сборка'); self.render()
+    def joint_diagram(self):
+        from matplotlib.patches import Rectangle
+        fig,ax,cv=self.chart_window('Посадочные соединения — схема, не чертёж модели')
+        wall=self.num('wall'); depth=self.num('joint_depth'); gap=self.num('joint_clearance'); thick=self.num('joint_wall')
+        for idx,(key,caption) in enumerate([('face_joint','Лицо'),('rear_joint','Задник')]):
+            x=idx*24; y=0; j=self.vars[key].get()
+            ax.add_patch(Rectangle((x,0),wall,depth+5,facecolor='#637d91',edgecolor=FG))
+            ax.add_patch(Rectangle((x,depth+5),12,1.5,facecolor='#e7d3a6',edgecolor=FG))
+            if j=='Посадочный пояс':
+                ax.add_patch(Rectangle((x+wall+gap,5),thick,depth+.2,facecolor='#e7d3a6',edgecolor=FG))
+                ax.add_patch(Rectangle((x+wall,depth+5),gap+thick,.6,facecolor='#e7d3a6',edgecolor='none'))
+                ax.annotate(f'{gap:g} мм',xy=(x+wall+gap/2,7),xytext=(x+6,3),color=FG,arrowprops=dict(arrowstyle='->',color=FG))
+            elif j=='Винты M3':
+                ax.add_patch(Rectangle((x+wall,depth+1),8,4,facecolor='#637d91',edgecolor=FG))
+                ax.plot([x+wall+4,x+wall+4],[depth+1,depth+8],color='#32c5d5',lw=2)
+            ax.text(x,depth+10,caption+' / '+j,color=FG,fontsize=9)
+        ax.set_xlim(-2,42); ax.set_ylim(-2,depth+14); ax.set_aspect('equal'); ax.axis('off'); cv.draw()
     def set_view_mode(self,render):
         self.vars['render_mode'].set('Render' if render else 'CAD')
         if render:self.light.set(True)
@@ -127,7 +156,7 @@ class Studio(tk.Tk):
             except Exception: valid=False
             fits=d[0]<=420 and d[1]<=420 and d[2]<=500
             out.insert('end',f'{name:20s} {d[0]:7.1f} × {d[1]:7.1f} × {d[2]:7.1f} мм   '+('OK' if valid else 'ОШИБКА STL')+('' if fits else '  НЕ ПОМЕЩАЕТСЯ')+'\n')
-        out.insert('end','\nПроверка не заменяет слайсер: зазоры, свесы, поддержки,\nмежслойная прочность и посадка деталей требуют тестовой печати.\nПри стенке 1 мм используйте одну линию 1 мм для прямого профиля;\nнаклонные стенки имеют меньшую нормальную толщину.\nРельеф лица — полая оболочка; проверьте минимальную толщину на скосах.')
+        out.insert('end','\nПосадочный пояс не самофиксирующийся: нужен клей или выбранные винты.\nПроверка не заменяет слайсер: зазоры, свесы, поддержки,\nмежслойная прочность и посадка деталей требуют тестовой печати.\nПри стенке 1 мм используйте одну линию 1 мм для прямого профиля;\nнаклонные стенки имеют меньшую нормальную толщину.\nРельеф лица — полая оболочка; проверьте минимальную толщину на скосах.')
         out.config(state='disabled')
     def apply_preset(self):
         for k,v in zip(('face','mode','rear_mode','lighting'),PRESETS[self.preset.get()]): self.vars[k].set(v)
@@ -188,7 +217,7 @@ class Studio(tk.Tk):
                 messagebox.showinfo('Образец','Две пробные детали. Не автоматическая фиксация на корпусе; проверьте посадку и прочность.')
             except Exception as e: messagebox.showerror('Образец',str(e))
     def snapshot(self):
-        numeric=['height','wall','depth','front','back','gap','rounding','radius','pitch','margin','overlayheight','overlaydepth','overlayx','overlayy']
+        numeric=['height','wall','depth','front','back','gap','rounding','radius','pitch','margin','overlayheight','overlaydepth','overlayx','overlayy','smooth']
         return (self.source,self.font,self.overlay,self.vars['text'].get(),self.vars['mode'].get(),self.oval.get(),tuple((k,self.num(k)) for k in numeric),tuple((k,self.vars[k].get()) for k in DEFAULTS))
     @staticmethod
     def calculate(key):
@@ -200,7 +229,7 @@ class Studio(tk.Tk):
         if overlay:
             extra=profiled(svg_geometry(overlay),height=v['overlayheight'],wall=v['wall'],depth=v['overlaydepth'],front=v['front'],back=v['back'],gap=v['gap'],rounding=v['rounding'])
             for name,a in extra[0].items(): parts['layer_'+name]=a+np.array([v['overlayx'],v['overlayy'],v['depth']])
-        data={k:smooth_data(a) for k,a in parts.items()}
+        data={k:smooth_data(a,v['smooth']) for k,a in parts.items()}
         mass,_=material_mass(parts,opt)
         scene=presentation(parts,p,leds,float(opt['standoff'])); data.update(scene[3])
         return result,leds,extra,data,mass,scene
