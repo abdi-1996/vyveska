@@ -5,7 +5,7 @@ import math
 
 BG='#10141c'; PANEL='#181f2a'; CARD='#202a37'; BORDER='#303d4d'; FG='#e6edf6'; MUTED='#9aaec0'; ACCENT='#32c5d5'
 RANGES={
- 'height':(20,1000,1),'wall':(.6,6,.1),'depth':(10,250,1),'front':(.6,12,.1),'back':(.6,12,.1),'gap':(0,.9,.05),'rounding':(0,12,.1),
+ 'smooth':(0,85,1),'joint_depth':(1,30,.5),'joint_wall':(.6,5,.1),'joint_clearance':(.1,1,.05),'screw_pitch':(20,250,5),'height':(20,1000,1),'wall':(.6,6,.1),'depth':(10,250,1),'front':(.6,12,.1),'back':(.6,12,.1),'gap':(0,.9,.05),'rounding':(0,12,.1),
  'radius':(0,20,.1),'relief':(1,40,.5),'relief_shell':(.6,5,.1),'recess':(1,25,.5),'seat':(.6,8,.1),'skirt':(1,30,.5),'standoff':(1,80,1),
  'pattern_w':(1,30,.5),'pattern_h':(1,40,.5),'pattern_pitch':(5,80,1),'side_diameter':(2,25,.5),'side_pitch':(5,100,1),'voronoi_web':(.8,8,.1),
  'pitch':(8,100,1),'margin':(0,25,.5),'ledw':(.1,3,.05),'ledprice':(0,1000,10),'price':(0,15000,100),'bed':(30,500,5),
