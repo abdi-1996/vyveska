@@ -46,18 +46,18 @@ def mating_lip(cover,p,cap,wall,offset,levels,base,end,depth,thick,clearance,fro
     # A constant-width tongue fits the narrowest opening along its entire insertion path.
     a,b=(end-depth,end) if front else (end,end+depth)
     outer=aperture(p,wall,offset,levels,base,a,b,clearance)
-    outer=valid(clean(outer.intersection(off(cap,-.02))),'Пояс крышки')
     inner=valid(off(outer,-thick),'Пояс крышки')
     if len(polygons(outer))!=len(polygons(inner)): raise ValueError('Пояс не помещается в узкие части контура.')
     eps=min(.3,cover_thickness*.3)
     # Shoulder attaches the tongue to the original rim; it lies on the cover side only.
     # Preserve the actual perimeter of perforated and hollow covers.
     shoulder=ring(cap,inner)
+    tongue_shape=valid(clean(ring(outer,inner).intersection(cap)),'Пояс крышки')
     if front:
-        tongue=extrude(ring(outer,inner),a,end+eps)
+        tongue=extrude(tongue_shape,a,end+eps)
         bridge=extrude(shoulder,end,end+eps)
     else:
-        tongue=extrude(ring(outer,inner),end-eps,b)
+        tongue=extrude(tongue_shape,end-eps,b)
         bridge=extrude(shoulder,end-eps,end)
     return union(cover,tongue,bridge)
 
@@ -91,9 +91,9 @@ def connect(parts,p,cap,rear,wall,offset,levels,base,end,face,rear_mode,front,ba
     fd,th,clear,pitch=(float(opt[k]) for k in ('joint_depth','joint_wall','joint_clearance','screw_pitch'))
     if not all(math.isfinite(v) for v in (fd,th,clear,pitch)) or not (1<=fd<=30 and .6<=th<=5 and .1<=clear<=1 and 20<=pitch<=250):
         raise ValueError('Соединение: глубина 1–30, стенка 0,6–5, зазор 0,1–1, шаг винтов 20–250 мм.')
-    if fd*2>=end-base: raise ValueError('Посадочные пояса перекрываются; уменьшите глубину.')
     fj,rj=opt['face_joint'],opt['rear_joint']
     if fj not in JOINTS or rj not in JOINTS: raise ValueError('Неизвестное соединение.')
+    if (fj!='Торцевой клей' or rj!='Торцевой клей') and fd*2>=end-base: raise ValueError('Посадочные пояса перекрываются; уменьшите глубину.')
     # Existing inserted covers already have seats. Weld the seat to the body, not a separate STL.
     # Their placement follows the actual opening rather than an independent outline.
     for name,plate in [('04_face_seat','02_front'),('06_back_seat','03_back')]:
