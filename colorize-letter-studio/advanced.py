@@ -25,7 +25,12 @@ def transition(g0,g1,z0,z1,inner=False):
     a[:,:,2]=np.where(d0<d1,z0,z1).reshape(-1,3)
     return a
 
-def profile_offsets(mode,r,length):
+def profile_offsets(mode,r,length,custom=''):
+    if mode=='Свой профиль':
+        try: rows=[tuple(float(v.strip().replace(',','.')) for v in item.split(':')) for item in custom.split(';') if item.strip()]
+        except Exception: raise ValueError('Свой профиль: 0:0;50:3;100:0 (процент глубины:смещение мм)')
+        if len(rows)<2 or any(len(row)!=2 for row in rows) or rows[0]!=(0,0) or rows[-1][0]!=100 or any(not math.isfinite(v) for row in rows for v in row) or any(b[0]<=a[0] for a,b in zip(rows,rows[1:])) or any(abs(o)>20 for t,o in rows): raise ValueError('Профиль должен начинаться 0:0, заканчиваться 100:смещение, точки по возрастанию, смещение до 20 мм.')
+        return [(length*t/100,o) for t,o in rows]
     if mode=='Прямой' or r<=0: return [(0,0),(length,0)]
     r=min(r,length*.45)
     if mode=='Конус': return [(0,0),(length,-r)]
@@ -35,13 +40,18 @@ def profile_offsets(mode,r,length):
         return [(0,0)]+[(length-r+r*math.sin(t),-r*(1-math.cos(t))) for t in np.linspace(0,math.pi/2,9)]
     if mode=='Линза':
         return [(length*t,r*math.sin(math.pi*t)) for t in np.linspace(0,1,13)]
+    if mode=='Конус наружу': return [(0,0),(length,r)]
+    if mode=='Вогнутый': return [(length*t,-r*math.sin(math.pi*t)) for t in np.linspace(0,1,13)]
+    if mode=='Двойная фаска': return [(0,-r),(r,0),(length-r,0),(length,-r)]
+    if mode=='Ступень': return [(0,0),(length*.48,0),(length*.52,-r),(length,-r)]
+    if mode=='S-профиль': return [(length*t,r*math.sin(2*math.pi*t)) for t in np.linspace(0,1,17)]
     raise ValueError('Неизвестный профиль')
 
-def profiled(g,height=300,wall=1,depth=60,front=3,back=2.4,gap=.3,rounding=1,oval=False,mode='Прямой',radius=3):
+def profiled(g,height=300,wall=1,depth=60,front=3,back=2.4,gap=.3,rounding=1,oval=False,mode='Прямой',radius=3,custom=''):
     parts,p,cap,rear,holes=design(g,height,wall,depth,front,back,gap,rounding,oval)
-    if mode=='Прямой' or radius<=0: return parts,p,cap,rear,holes
+    if mode=='Прямой' or (radius<=0 and mode!='Свой профиль'): return parts,p,cap,rear,holes
     if radius>20: raise ValueError('Радиус профиля не более 20 мм в этой версии.')
-    levels=profile_offsets(mode,radius,depth-front-back); sections=[]
+    levels=profile_offsets(mode,radius,depth-front-back,custom); sections=[]
     for z,offset in levels:
         offset=round(offset,8)
         outer=clean(p.buffer(offset,quad_segs=8)) if abs(offset)>1e-8 else p
