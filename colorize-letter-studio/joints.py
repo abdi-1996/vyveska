@@ -110,6 +110,7 @@ def connect(parts,p,cap,rear,wall,offset,levels,base,end,face,rear_mode,front,ba
             if j=='Винты M3': raise ValueError('Для винтов M3 выберите плоское лицо или накладной задник; вставные крышки и юбки имеют свой узел.')
             continue
         if j=='Посадочный пояс':
+            if isfront and kind in ('Выпуклое','Гранёное'): continue # already integrated by hollow_relief
             t=float(opt['relief_shell']) if isfront and kind in ('Выпуклое','Гранёное') else thickness
             parts[key]=mating_lip(parts[key],p,shape,wall,offset,levels,base,endpoint,fd,th,clear,isfront,t)
         elif j=='Винты M3':
