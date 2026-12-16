@@ -29,7 +29,7 @@ class Viewport(OpenGLFrame):
         self.on_ready=on_ready; self.gpu={}; self.pending=None; self.parts={}
         self.yaw=-24.; self.pitch=18.; self.zoom=1.; self.pan=np.zeros(2)
         self.center=np.zeros(3); self.span=300.; self.selection='Сборка'
-        self.wire=False; self.light=False; self.exploded=False
+        self.wire=False; self.light=False; self.exploded=False; self.lighting='Лицевая'; self.xray=False
         self._drag=None; self._requested=False; self._ready=False; self.driver=''; self.fbo=0; self.fbo_color=0; self.fbo_depth=0; self.fbo_size=(0,0); self.msaa_failed=False
         super().__init__(parent,**kw)
         self.animate=0
@@ -101,8 +101,8 @@ class Viewport(OpenGLFrame):
         self.request()
     def wheel(self,e): self.scale(.88**(e.delta/120))
     def scale(self,f): self.zoom=float(np.clip(self.zoom*f,.025,30)); self.request()
-    def options(self,selection,exploded,light,wire):
-        self.selection=selection; self.exploded=exploded; self.light=light; self.wire=wire; self.request()
+    def options(self,selection,exploded,light,wire,lighting='Лицевая',xray=False):
+        self.selection=selection; self.exploded=exploded; self.light=light; self.wire=wire; self.lighting=lighting; self.xray=xray; self.request()
     def upload(self):
         if self.pending is None:return
         for vbo,count,data in self.gpu.values():
@@ -187,14 +187,23 @@ class Viewport(OpenGLFrame):
         selected={'Корпус':'01_body','Лицевая панель':'02_front','Задняя крышка':'03_back'}.get(self.selection)
         for name,item in self.gpu.items():
             if selected and name!=selected:continue
-            if self.selection=='Второй слой' and not name.startswith('layer_'):continue
+            if self.selection=='Второй слой' and not (name.startswith('layer_') or name=='05_layer_front'):continue
+            if self.selection=='Монтаж / полки' and not any(k in name for k in ('seat','spacer','second_back')):continue
+            if self.xray and self.selection=='Сборка' and (name.endswith('front') or name=='01_body'):continue
             gl.glPushMatrix()
             if self.exploded and not selected:
-                gl.glTranslatef(0,0,{'body':0,'front':30,'back':-30}[name.split('_')[-1]])
+                gl.glTranslatef(0,0,({'body':0,'front':30,'back':-30,'seat':0}.get(name.split('_')[-1],-35)))
             front=name.endswith('front'); body=name.endswith('body')
             color=(.95,.88,.72) if front else (.22,.27,.32) if body else (.52,.60,.66)
             gl.glColor4f(*color,1); gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_SPECULAR,(.16,.16,.16,1)); gl.glMaterialf(gl.GL_FRONT_AND_BACK,gl.GL_SHININESS,36)
-            gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_EMISSION,(.75,.56,.28,1) if front and self.light else (0,0,0,1))
+            emission=(0,0,0,1)
+            if self.light:
+                if front and self.lighting in ('Лицевая','Двойная','Полное свечение'): emission=(.75,.56,.28,1)
+                elif front and self.lighting=='RGB': emission=(.46,.10,.72,1)
+                elif body and self.lighting in ('Боковая','Полное свечение'): emission=(.15,.60,.75,1)
+                elif name.endswith('back') and self.lighting in ('Контражурная','Двойная'): emission=(.04,.44,.64,1)
+                elif body and self.lighting=='Контурная': emission=(.08,.36,.44,1)
+            gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_EMISSION,emission)
             self.draw_mesh(item)
             if self.wire:
                 gl.glDisable(gl.GL_LIGHTING); gl.glColor3f(.15,.75,.85)
