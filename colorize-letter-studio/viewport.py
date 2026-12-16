@@ -5,8 +5,8 @@ import numpy as np
 from OpenGL import GL as gl
 from pyopengltk import OpenGLFrame
 
-def smooth_data(tri):
-    """Keep sharp edges (>40 degrees), smooth adjacent curved facets."""
+def smooth_data(tri,angle=40):
+    """Adjust crease angle in degrees; zero uses flat face normals."""
     tri=np.asarray(tri,dtype=np.float64)
     n=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
     n/=np.maximum(np.linalg.norm(n,axis=1)[:,None],1e-15)
@@ -14,6 +14,8 @@ def smooth_data(tri):
     _,idx=np.unique(np.round(pts,5),axis=0,return_inverse=True)
     idx=idx.reshape(-1)
     normals=np.repeat(n,3,axis=0); result=normals.copy()
+    if angle<=0: return np.ascontiguousarray(np.column_stack((pts,normals)),dtype=np.float32)
+    cutoff=float(np.cos(np.radians(min(89,max(0,angle)))))
     order=np.argsort(idx,kind='stable'); cuts=np.flatnonzero(np.diff(idx[order]))+1
     for ids in np.split(order,cuts):
         if len(ids)<2: continue
@@ -21,7 +23,7 @@ def smooth_data(tri):
         # Unique normals avoid bias from arbitrary triangulation of flat regions.
         unique=np.unique(np.round(a,7),axis=0)
         if len(unique)==1: continue
-        b=(a@unique.T>=.76604444)@unique
+        b=(a@unique.T>=cutoff)@unique
         result[ids]=b/np.maximum(np.linalg.norm(b,axis=1)[:,None],1e-15)
     return np.ascontiguousarray(np.column_stack((pts,result)),dtype=np.float32)
 
