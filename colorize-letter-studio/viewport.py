@@ -30,7 +30,7 @@ class Viewport(OpenGLFrame):
         self.yaw=-24.; self.pitch=18.; self.zoom=1.; self.pan=np.zeros(2)
         self.center=np.zeros(3); self.span=300.; self.selection='Сборка'
         self.wire=False; self.light=False; self.exploded=False
-        self._drag=None; self._requested=False; self._ready=False; self.driver=''
+        self._drag=None; self._requested=False; self._ready=False; self.driver=''; self.fbo=0; self.fbo_color=0; self.fbo_depth=0; self.fbo_size=(0,0); self.msaa_failed=False
         super().__init__(parent,**kw)
         self.animate=0
         self.bind('<ButtonPress-1>',lambda e:self.start(e,'orbit'))
@@ -133,10 +133,44 @@ class Viewport(OpenGLFrame):
             gl.glNormalPointer(gl.GL_FLOAT,0,np.ascontiguousarray(a[:,3:]))
         gl.glDrawArrays(gl.GL_TRIANGLES,0,count)
         if vbo:gl.glBindBuffer(gl.GL_ARRAY_BUFFER,0)
+    def setup_msaa(self,w,h):
+        # Use a 4x multisampled offscreen framebuffer when supported.
+        if self.msaa_failed: return False
+        if self.fbo and self.fbo_size==(w,h):
+            gl.glBindFramebuffer(gl.GL_FRAMEBUFFER,self.fbo); return True
+        try:
+            if not gl.glRenderbufferStorageMultisample or not gl.glBlitFramebuffer:
+                self.msaa_failed=True; return False
+            if self.fbo: gl.glDeleteFramebuffers(1,[self.fbo])
+            if self.fbo_color: gl.glDeleteRenderbuffers(1,[self.fbo_color])
+            if self.fbo_depth: gl.glDeleteRenderbuffers(1,[self.fbo_depth])
+            self.fbo=self.fbo_color=self.fbo_depth=0
+            samples=min(4,int(gl.glGetIntegerv(gl.GL_MAX_SAMPLES)))
+            if samples<2: self.msaa_failed=True; return False
+            self.fbo=int(gl.glGenFramebuffers(1)); gl.glBindFramebuffer(gl.GL_FRAMEBUFFER,self.fbo)
+            self.fbo_color=int(gl.glGenRenderbuffers(1)); gl.glBindRenderbuffer(gl.GL_RENDERBUFFER,self.fbo_color)
+            gl.glRenderbufferStorageMultisample(gl.GL_RENDERBUFFER,samples,gl.GL_RGBA8,w,h)
+            gl.glFramebufferRenderbuffer(gl.GL_FRAMEBUFFER,gl.GL_COLOR_ATTACHMENT0,gl.GL_RENDERBUFFER,self.fbo_color)
+            self.fbo_depth=int(gl.glGenRenderbuffers(1)); gl.glBindRenderbuffer(gl.GL_RENDERBUFFER,self.fbo_depth)
+            gl.glRenderbufferStorageMultisample(gl.GL_RENDERBUFFER,samples,gl.GL_DEPTH_COMPONENT24,w,h)
+            gl.glFramebufferRenderbuffer(gl.GL_FRAMEBUFFER,gl.GL_DEPTH_ATTACHMENT,gl.GL_RENDERBUFFER,self.fbo_depth)
+            if gl.glCheckFramebufferStatus(gl.GL_FRAMEBUFFER)!=gl.GL_FRAMEBUFFER_COMPLETE: raise RuntimeError('MSAA framebuffer')
+            gl.glEnable(gl.GL_MULTISAMPLE); self.fbo_size=(w,h); return True
+        except Exception:
+            self.msaa_failed=True
+            try:
+                gl.glBindFramebuffer(gl.GL_FRAMEBUFFER,0)
+                if self.fbo: gl.glDeleteFramebuffers(1,[self.fbo])
+                if self.fbo_color: gl.glDeleteRenderbuffers(1,[self.fbo_color])
+                if self.fbo_depth: gl.glDeleteRenderbuffers(1,[self.fbo_depth])
+            except Exception: pass
+            self.fbo=self.fbo_color=self.fbo_depth=0
+            return False
     def redraw(self):
         if not self._ready:return
         self.upload()
         w=max(1,self.winfo_width()); h=max(1,self.winfo_height())
+        msaa=self.setup_msaa(w,h)
         gl.glViewport(0,0,w,h)
         gl.glClear(gl.GL_COLOR_BUFFER_BIT|gl.GL_DEPTH_BUFFER_BIT)
         s=self.span*self.zoom*.57; aspect=w/h
@@ -169,4 +203,9 @@ class Viewport(OpenGLFrame):
                 gl.glPolygonMode(gl.GL_FRONT_AND_BACK,gl.GL_FILL); gl.glDisable(gl.GL_POLYGON_OFFSET_LINE); gl.glEnable(gl.GL_LIGHTING)
             gl.glPopMatrix()
         gl.glDisableClientState(gl.GL_NORMAL_ARRAY); gl.glDisableClientState(gl.GL_VERTEX_ARRAY)
+        if msaa:
+            gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER,self.fbo)
+            gl.glBindFramebuffer(gl.GL_DRAW_FRAMEBUFFER,0)
+            gl.glBlitFramebuffer(0,0,w,h,0,0,w,h,gl.GL_COLOR_BUFFER_BIT,gl.GL_NEAREST)
+            gl.glBindFramebuffer(gl.GL_FRAMEBUFFER,0)
         gl.glFlush()
