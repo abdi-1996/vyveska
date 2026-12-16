@@ -27,10 +27,10 @@ class FlattenPen(BasePen):
     def _lineTo(self,p): self.current.append(p)
     def _curveToOne(self,a,b,c):
         p=np.array(self.current[-1]); a,b,c=map(np.array,(a,b,c))
-        for t in np.linspace(0,1,25)[1:]: self.current.append(tuple((1-t)**3*p+3*(1-t)**2*t*a+3*(1-t)*t*t*b+t**3*c))
+        for t in np.linspace(0,1,49)[1:]: self.current.append(tuple((1-t)**3*p+3*(1-t)**2*t*a+3*(1-t)*t*t*b+t**3*c))
     def _qCurveToOne(self,a,b):
         p=np.array(self.current[-1]); a,b=map(np.array,(a,b))
-        for t in np.linspace(0,1,17)[1:]: self.current.append(tuple((1-t)**2*p+2*(1-t)*t*a+t*t*b))
+        for t in np.linspace(0,1,33)[1:]: self.current.append(tuple((1-t)**2*p+2*(1-t)*t*a+t*t*b))
     def _closePath(self):
         if len(self.current)>=3: self.rings.append(self.current)
         self.current=[]
@@ -79,7 +79,7 @@ def svg_geometry(path):
         elif tag=='rect':
             x,y,w,h=f('x'),f('y'),f('width'),f('height'); rings=[[(x,y),(x+w,y),(x+w,y+h),(x,y+h)]]
         elif tag in ('circle','ellipse'):
-            x,y=f('cx'),f('cy'); rx=f('r') if tag=='circle' else f('rx'); ry=rx if tag=='circle' else f('ry'); rings=[[(x+rx*math.cos(a),y+ry*math.sin(a)) for a in np.linspace(0,2*math.pi,100,endpoint=False)]]
+            x,y=f('cx'),f('cy'); rx=f('r') if tag=='circle' else f('rx'); ry=rx if tag=='circle' else f('ry'); rings=[[(x+rx*math.cos(a),y+ry*math.sin(a)) for a in np.linspace(0,2*math.pi,192,endpoint=False)]]
         if rings:
             shapes.append(contours([[t.transformPoint(p) for p in r] for r in rings]))
         for child in e: walk(child,t)
@@ -92,7 +92,16 @@ def text_geometry(text, font=None):
     from matplotlib.font_manager import FontProperties
     prop=FontProperties(fname=font) if font else FontProperties(family='DejaVu Sans',weight='bold')
     p=TextPath((0,0),text,size=100,prop=prop)
-    return contours(p.to_polygons())
+    from matplotlib.path import Path as MPath
+    pen=FlattenPen()
+    for vertices,code in p.iter_segments(curves=True,simplify=False):
+        v=np.asarray(vertices).reshape(-1,2)
+        if code==MPath.MOVETO: pen.moveTo(tuple(v[0]))
+        elif code==MPath.LINETO: pen.lineTo(tuple(v[0]))
+        elif code==MPath.CURVE3: pen.qCurveTo(*map(tuple,v))
+        elif code==MPath.CURVE4: pen.curveTo(*map(tuple,v))
+        elif code==MPath.CLOSEPOLY: pen.closePath()
+    return contours(pen.rings)
 
 def normalized(g,height,rounding=0):
     g=clean(g)
