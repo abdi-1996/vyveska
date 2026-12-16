@@ -1,5 +1,7 @@
 @echo off
 setlocal
+set PYTHONUTF8=1
+set PYTHONIOENCODING=utf-8
 cd /d "%~dp0"
 echo Colorize Letter Studio 3.0 Professional - Windows x64 EXE build
 where py >nul 2>&1
