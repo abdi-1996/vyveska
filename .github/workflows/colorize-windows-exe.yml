@@ -1,4 +1,4 @@
-name: Colorize Letter Studio Windows EXE
+name: Colorize Letter Studio 2.1 GPU Windows EXE
 on:
   workflow_dispatch:
   push:
@@ -23,8 +23,18 @@ jobs:
       - name: Build and verify
         shell: cmd
         run: call BUILD_EXE.bat --ci
+      - name: OpenGL viewport smoke test
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'dist/ColorizeLetterStudio2.1.exe').Path
+          $marker = Join-Path (Get-Location) 'viewport-test.txt'
+          $p = Start-Process -FilePath $exe -ArgumentList "--viewport-test", $marker -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'Viewport test timeout' }
+          if (-not (Test-Path $marker)) { throw 'OpenGL test unavailable or failed on runner' }
+          Get-Content $marker
       - uses: actions/upload-artifact@v4
         with:
-          name: ColorizeLetterStudio2-Windows-x64
-          path: colorize-letter-studio/dist/ColorizeLetterStudio2.exe
+          name: ColorizeLetterStudio2.1-GPU-Windows-x64
+          path: colorize-letter-studio/dist/ColorizeLetterStudio2.1.exe
           if-no-files-found: error
