@@ -37,14 +37,14 @@ def profile_offsets(mode,r,length,custom=''):
     if mode=='Фаска': return [(0,0),(length-r,0),(length,-r)]
     if mode=='Овал':
         # Rounded front edge (quarter circle), discretized into eight slopes.
-        return [(0,0)]+[(length-r+r*math.sin(t),-r*(1-math.cos(t))) for t in np.linspace(0,math.pi/2,9)]
+        return [(0,0)]+[(length-r+r*math.sin(t),-r*(1-math.cos(t))) for t in np.linspace(0,math.pi/2,25)]
     if mode=='Линза':
-        return [(length*t,r*math.sin(math.pi*t)) for t in np.linspace(0,1,13)]
+        return [(length*t,r*math.sin(math.pi*t)) for t in np.linspace(0,1,33)]
     if mode=='Конус наружу': return [(0,0),(length,r)]
-    if mode=='Вогнутый': return [(length*t,-r*math.sin(math.pi*t)) for t in np.linspace(0,1,13)]
+    if mode=='Вогнутый': return [(length*t,-r*math.sin(math.pi*t)) for t in np.linspace(0,1,33)]
     if mode=='Двойная фаска': return [(0,-r),(r,0),(length-r,0),(length,-r)]
     if mode=='Ступень': return [(0,0),(length*.48,0),(length*.52,-r),(length,-r)]
-    if mode=='S-профиль': return [(length*t,r*math.sin(2*math.pi*t)) for t in np.linspace(0,1,17)]
+    if mode=='S-профиль': return [(length*t,r*math.sin(2*math.pi*t)) for t in np.linspace(0,1,49)]
     raise ValueError('Неизвестный профиль')
 
 def profiled(g,height=300,wall=1,depth=60,front=3,back=2.4,gap=.3,rounding=1,oval=False,mode='Прямой',radius=3,custom=''):
@@ -54,15 +54,15 @@ def profiled(g,height=300,wall=1,depth=60,front=3,back=2.4,gap=.3,rounding=1,ova
     levels=profile_offsets(mode,radius,depth-front-back,custom); sections=[]
     for z,offset in levels:
         offset=round(offset,8)
-        outer=clean(p.buffer(offset,quad_segs=8)) if abs(offset)>1e-8 else p
-        inner=clean(p.buffer(offset-wall,quad_segs=8))
+        outer=clean(p.buffer(offset,quad_segs=16)) if abs(offset)>1e-8 else p
+        inner=clean(p.buffer(offset-wall,quad_segs=16))
         if outer.is_empty or inner.is_empty or len(polygons(outer))!=len(polygons(p)) or len(polygons(inner))!=len(polygons(p)):
             raise ValueError('Слишком большой радиус: исчезает часть буквы. Уменьшите радиус.')
         sections.append((back+z,outer,inner))
     z,o,i=sections[0]; faces=[surface(clean(o.difference(i)),z,False)]
     for (z0,o0,i0),(z1,o1,i1) in zip(sections,sections[1:]):
         faces.extend([transition(o0,o1,z0,z1),transition(i0,i1,z0,z1,True)])
-    z,o,i=sections[-1]; faces.append(surface(clean(o.difference(i)),z,True)); cap=clean(o.buffer(-gap,quad_segs=8))
+    z,o,i=sections[-1]; faces.append(surface(clean(o.difference(i)),z,True)); cap=clean(o.buffer(-gap,quad_segs=16))
     parts['01_body']=np.concatenate(faces); parts['02_front']=extrude(cap,depth-front,depth)
     check_mesh(parts['01_body'])
     return parts,p,cap,rear,holes
@@ -104,4 +104,4 @@ def split_straight(p,cap,rear,wall,depth,front,back,bed=400):
 
 def splice_plate(length=40,width=16,thick=2):
     # Flat splice plate, glue to inside of rear cover over a seam.
-    return extrude(box(0,0,length,width).buffer(2,quad_segs=8).buffer(-2,quad_segs=8),0,thick)
+    return extrude(box(0,0,length,width).buffer(2,quad_segs=16).buffer(-2,quad_segs=16),0,thick)
