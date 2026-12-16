@@ -15,6 +15,7 @@ def smoke():
             assert len(a)>0 and np.isfinite(a).all() and check_mesh(a).volume>0,(name,k)
         if kw.get('face')=='Открытое': assert '02_front' not in result[0]
         if kw.get('rear_mode')=='Без задника': assert '03_back' not in result[0]
-        print('OK',name,flush=True)
+        import sys
+        if sys.stdout is not None: print('OK',ascii(name),flush=True)
 
 if __name__=='__main__': smoke()
