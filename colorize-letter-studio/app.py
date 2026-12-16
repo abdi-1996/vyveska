@@ -7,36 +7,57 @@ from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from viewport import Viewport, smooth_data
 from concurrent.futures import ThreadPoolExecutor
-from advanced import *
+from structure import *
 BASE=Path(__file__).resolve().parent
 BG='#10151d'; PANEL='#1b2531'; FG='#edf3f9'; ACCENT='#27c5d9'
 class Studio(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Colorize Letter Studio 2.1 GPU | Конструктор вывесок'); self.geometry('1400x850'); self.minsize(900,650); self.configure(bg=BG)
+        super().__init__(); self.title('Colorize Letter Studio 3.0 Professional | Конструктор вывесок'); self.geometry('1400x850'); self.minsize(900,650); self.configure(bg=BG)
         self.source=None; self.overlay=None; self.font=None; self.source_name='Текст'; self.result=None; self.job=None
         self.pool=ThreadPoolExecutor(max_workers=1); self.build_key=None; self.pending_build=None; self.export_pending=False; self.wire=tk.BooleanVar(value=False); self.driver='OpenGL'; self.protocol('WM_DELETE_WINDOW',self.close)
         style=ttk.Style(self); style.theme_use('clam'); style.configure('.',background=PANEL,foreground=FG,fieldbackground='#273544',bordercolor='#334253',font=('Segoe UI',10)); style.configure('TButton',padding=7); style.map('TButton',background=[('active','#375265')]); style.configure('Accent.TButton',background='#087f92',foreground='white',font=('Segoe UI',10,'bold')); style.configure('TCheckbutton',background=PANEL); style.configure('TEntry',insertcolor=FG); style.map('TCombobox',fieldbackground=[('readonly','#273544')],foreground=[('readonly',FG)])
-        self.vars={k:tk.StringVar(value=v) for k,v in dict(text='A',height='300',wall='1',depth='60',front='3',back='2.4',gap='0.3',rounding='1',mode='Прямой',radius='2',pitch='35',margin='5',bed='400',price='5500',ledprice='150',ledw='0.72',overlayheight='100',overlaydepth='18',overlayx='90',overlayy='70').items()}; self.oval=tk.BooleanVar(value=False); self.split=tk.BooleanVar(value=False); self.light=tk.BooleanVar(value=False); self.overlay_label=tk.StringVar(value='Нет дополнительного контура'); self.exploded=tk.BooleanVar(value=False); self.view=tk.StringVar(value='Сборка'); self.status=tk.StringVar(value='Готов к работе'); self.info=tk.StringVar(value=''); self.source_label=tk.StringVar(value='Источник: текст')
-        header=tk.Frame(self,bg=BG); header.pack(fill='x',padx=18,pady=12); tk.Label(header,text='COLORIZE',font=('Segoe UI',23,'bold'),fg=ACCENT,bg=BG).pack(side='left'); tk.Label(header,text='  LETTER STUDIO  /  2.1 GPU',font=('Segoe UI',15),fg=FG,bg=BG).pack(side='left'); ttk.Button(header,text='Экспорт STL + SVG',style='Accent.TButton',command=self.export).pack(side='right'); ttk.Button(header,text='Открыть SVG',command=self.open_svg).pack(side='right',padx=8)
-        main=tk.Frame(self,bg=BG); main.pack(fill='both',expand=True,padx=14,pady=(0,8)); left=tk.Frame(main,bg=PANEL,width=300); left.pack(side='left',fill='y',padx=(0,10)); left.pack_propagate(False); notebook=ttk.Notebook(left); notebook.pack(fill='both',expand=True); left=ttk.Frame(notebook); adv=ttk.Frame(notebook); notebook.add(left,text='Корпус'); notebook.add(adv,text='Профиль / LED'); right=tk.Frame(main,bg=BG); right.pack(side='left',fill='both',expand=True)
+        self.vars={k:tk.StringVar(value=v) for k,v in dict(text='A',height='300',wall='1',depth='60',front='3',back='2.4',gap='0.3',rounding='1',mode='Прямой',radius='2',pitch='35',margin='5',bed='400',price='5500',ledprice='150',ledw='0.72',overlayheight='100',overlaydepth='18',overlayx='90',overlayy='70').items()}; self.vars.update({k:tk.StringVar(value=str(v)) for k,v in DEFAULTS.items()}); self.preset=tk.StringVar(value='Классическая'); self.oval=tk.BooleanVar(value=False); self.split=tk.BooleanVar(value=False); self.light=tk.BooleanVar(value=False); self.overlay_label=tk.StringVar(value='Нет дополнительного контура'); self.exploded=tk.BooleanVar(value=False); self.view=tk.StringVar(value='Сборка'); self.status=tk.StringVar(value='Готов к работе'); self.info=tk.StringVar(value=''); self.source_label=tk.StringVar(value='Источник: текст')
+        header=tk.Frame(self,bg=BG); header.pack(fill='x',padx=18,pady=12); tk.Label(header,text='COLORIZE',font=('Segoe UI',23,'bold'),fg=ACCENT,bg=BG).pack(side='left'); tk.Label(header,text='  LETTER STUDIO  /  3.0 Professional',font=('Segoe UI',15),fg=FG,bg=BG).pack(side='left'); ttk.Button(header,text='Экспорт STL + SVG',style='Accent.TButton',command=self.export).pack(side='right'); ttk.Button(header,text='Открыть SVG',command=self.open_svg).pack(side='right',padx=8)
+        main=tk.Frame(self,bg=BG); main.pack(fill='both',expand=True,padx=14,pady=(0,8)); left=tk.Frame(main,bg=PANEL,width=330); left.pack(side='left',fill='y',padx=(0,10)); left.pack_propagate(False); notebook=ttk.Notebook(left); notebook.pack(fill='both',expand=True); left=ttk.Frame(notebook); adv=ttk.Frame(notebook); notebook.add(left,text='Корпус'); notebook.add(adv,text='LED / слои'); structure=ttk.Frame(notebook); notebook.add(structure,text='Конструкция'); right=tk.Frame(main,bg=BG); right.pack(side='left',fill='both',expand=True)
         def heading(s): tk.Label(left,text=s,bg=PANEL,fg=ACCENT,font=('Segoe UI',11,'bold'),anchor='w').pack(fill='x',padx=13,pady=(12,5))
         heading('01 / КОНТУР'); tk.Label(left,textvariable=self.source_label,bg=PANEL,fg=FG,wraplength=270,justify='left').pack(anchor='w',padx=13); ttk.Entry(left,textvariable=self.vars['text']).pack(fill='x',padx=13,pady=5); r=ttk.Frame(left); r.pack(fill='x',padx=13); ttk.Button(r,text='Из текста',command=self.use_text).pack(side='left',expand=True,fill='x'); ttk.Button(r,text='Шрифт TTF',command=self.pick_font).pack(side='left',expand=True,fill='x',padx=(5,0)); ttk.Button(left,text='Пример A Wave',command=self.demo).pack(fill='x',padx=13,pady=5)
         heading('02 / РАЗМЕРЫ, ММ')
         for k,title in [('height','Высота'),('wall','Стенка'),('depth','Глубина общая'),('front','Лицевая панель'),('back','Задняя крышка'),('gap','Отступ крышек от края'),('rounding','Скругление контура')]:
             r=ttk.Frame(left); r.pack(fill='x',padx=13,pady=2); ttk.Label(r,text=title).pack(side='left'); e=ttk.Entry(r,textvariable=self.vars[k],width=8,justify='right'); e.pack(side='right'); e.bind('<Return>',lambda e:self.build());
-        ttk.Checkbutton(left,text='Овалы 8 × 18 мм в заднике',variable=self.oval,command=self.build).pack(anchor='w',padx=13,pady=5)
+        ttk.Checkbutton(left,text='Перфорация задника',variable=self.oval,command=self.build).pack(anchor='w',padx=13,pady=5)
         ttk.Button(left,text='Построить 3D-модель',style='Accent.TButton',command=self.build).pack(fill='x',padx=13,pady=8)
         heading('03 / ПРОЕКТ'); r=ttk.Frame(left); r.pack(fill='x',padx=13); ttk.Button(r,text='Сохранить',command=self.save_project).pack(side='left',expand=True,fill='x'); ttk.Button(r,text='Загрузить',command=self.load_project).pack(side='left',expand=True,fill='x',padx=(5,0)); tk.Label(left,text='PETG · сопло 0,8 мм\nСтенка 1 мм = одна линия 1 мм',bg=PANEL,fg='#a5bac9',justify='left',font=('Segoe UI',9)).pack(anchor='w',padx=13,pady=8)
         def field(parent,k,title):
             r=ttk.Frame(parent); r.pack(fill='x',padx=10,pady=2); ttk.Label(r,text=title).pack(side='left'); e=ttk.Entry(r,textvariable=self.vars[k],width=8,justify='right'); e.pack(side='right'); e.bind('<Return>',lambda e:self.build())
-        ttk.Label(adv,text='ПОПЕРЕЧНЫЙ ПРОФИЛЬ').pack(anchor='w',padx=10,pady=(9,4)); cb=ttk.Combobox(adv,textvariable=self.vars['mode'],values=['Прямой','Фаска','Овал','Конус','Линза'],state='readonly'); cb.pack(fill='x',padx=10); cb.bind('<<ComboboxSelected>>',lambda e:self.build()); field(adv,'radius','Радиус / смещение, мм'); ttk.Button(adv,text='График профиля',command=self.show_profile).pack(fill='x',padx=10,pady=4)
+        # Scrollable construction tab: all independent geometry parameters.
+        sc=tk.Canvas(structure,bg=PANEL,highlightthickness=0); sb=ttk.Scrollbar(structure,orient='vertical',command=sc.yview); sb.pack(side='right',fill='y'); sc.pack(side='left',fill='both',expand=True); sc.configure(yscrollcommand=sb.set)
+        panel=ttk.Frame(sc); win=sc.create_window(0,0,window=panel,anchor='nw'); panel.bind('<Configure>',lambda e:sc.configure(scrollregion=sc.bbox('all'))); sc.bind('<Configure>',lambda e:sc.itemconfigure(win,width=e.width))
+        def heading3(title): ttk.Label(panel,text=title,foreground=ACCENT,font=('Segoe UI',10,'bold')).pack(anchor='w',padx=10,pady=(10,4))
+        def combo(title,key,choices):
+            ttk.Label(panel,text=title).pack(anchor='w',padx=10,pady=(3,0)); cb=ttk.Combobox(panel,textvariable=self.vars[key],values=choices,state='readonly'); cb.pack(fill='x',padx=10,pady=2); cb.bind('<<ComboboxSelected>>',lambda e:self.build())
+        heading3('БИБЛИОТЕКА КОНСТРУКЦИЙ')
+        cb=ttk.Combobox(panel,textvariable=self.preset,values=list(PRESETS),state='readonly'); cb.pack(fill='x',padx=10); cb.bind('<<ComboboxSelected>>',lambda e:self.apply_preset())
+        heading3('ЛИЦО И БОРТ')
+        combo('Лицевая поверхность','face',FACE_MODES); combo('Поперечный профиль борта','mode',WALL_MODES); field(panel,'radius','Радиус / смещение, мм'); field(panel,'relief','Высота рельефа, мм'); field(panel,'recess','Утопление, мм'); field(panel,'seat','Ширина полки, мм'); field(panel,'skirt','Высота юбки, мм')
+        ttk.Button(panel,text='Редактор профиля',command=self.edit_profile).pack(fill='x',padx=10,pady=4)
+        ttk.Button(panel,text='График профиля',command=self.show_profile).pack(fill='x',padx=10,pady=4)
+        heading3('ЗАДНИК И ПОДСВЕТКА')
+        combo('Задник','rear_mode',BACK_MODES); field(panel,'standoff','Отступ от стены, мм'); combo('Тип подсветки (превью)','lighting',LIGHT_MODES)
+        heading3('ПЕРФОРАЦИЯ')
+        combo('Форма отверстия','pattern',PATTERNS)
+        for k,t in [('pattern_w','Ширина, мм'),('pattern_h','Высота, мм'),('pattern_pitch','Шаг, мм')]: field(panel,k,t)
+        ttk.Checkbutton(panel,text='Перфорация задника',variable=self.oval,command=self.build).pack(anchor='w',padx=10)
+        heading3('МАТЕРИАЛЫ')
+        for k,t in [('face_material','Лицо'),('body_material','Борт'),('rear_material','Задник')]: combo(t,k,MATERIALS)
+        ttk.Button(panel,text='Построить конструкцию',style='Accent.TButton',command=self.build).pack(fill='x',padx=10,pady=10)
+        notebook.select(structure)
         ttk.Label(adv,text='LED / СЕБЕСТОИМОСТЬ').pack(anchor='w',padx=10,pady=(8,4))
         for k,t in [('pitch','Шаг LED, мм'),('margin','Отступ центра LED, мм'),('ledw','Вт / модуль'),('ledprice','₸ / модуль'),('price','₸ / кг пластика')]: field(adv,k,t)
         ttk.Button(adv,text='Схема LED',command=self.show_led).pack(fill='x',padx=10,pady=4)
         ttk.Label(adv,text='ДЕЛЕНИЕ И ВТОРОЙ СЛОЙ').pack(anchor='w',padx=10,pady=(8,4)); ttk.Checkbutton(adv,text='Делить при экспорте (прямой)',variable=self.split).pack(anchor='w',padx=10); field(adv,'bed','Размер сегмента, мм'); ttk.Label(adv,textvariable=self.overlay_label,wraplength=265).pack(anchor='w',padx=10); rr=ttk.Frame(adv); rr.pack(fill='x',padx=10); ttk.Button(rr,text='SVG слой',command=self.pick_overlay).pack(side='left',expand=True,fill='x'); ttk.Button(rr,text='Убрать',command=self.clear_overlay).pack(side='left',expand=True,fill='x')
         for k,t in [('overlayheight','Высота слоя, мм'),('overlaydepth','Глубина слоя, мм'),('overlayx','Смещение X, мм'),('overlayy','Смещение Y, мм')]: field(adv,k,t)
         ttk.Button(adv,text='Применить настройки',style='Accent.TButton',command=self.build).pack(fill='x',padx=10,pady=6)
-        bar=ttk.Frame(right); bar.pack(fill='x',pady=(0,6)); ttk.Checkbutton(bar,text='Сетка',variable=self.wire,command=self.render).pack(side='left',padx=6); ttk.Checkbutton(bar,text='Свет',variable=self.light,command=self.render).pack(side='left',padx=6); ttk.Checkbutton(bar,text='Разнести детали',variable=self.exploded,command=self.render).pack(side='left',padx=8); cb=ttk.Combobox(bar,textvariable=self.view,values=['Сборка','Корпус','Лицевая панель','Задняя крышка','Второй слой'],state='readonly',width=20); cb.pack(side='left',padx=5); cb.bind('<<ComboboxSelected>>',lambda e:self.render()); ttk.Button(bar,text='Спереди',command=lambda:self.viewport.orient(0,0)).pack(side='right'); ttk.Button(bar,text='Изометрия',command=lambda:self.viewport.orient(-24,18)).pack(side='right',padx=5)
+        bar=ttk.Frame(right); bar.pack(fill='x',pady=(0,6)); self.xray=tk.BooleanVar(value=False); ttk.Checkbutton(bar,text='X-Ray',variable=self.xray,command=self.render).pack(side='left',padx=4); ttk.Checkbutton(bar,text='Сетка',variable=self.wire,command=self.render).pack(side='left',padx=6); ttk.Checkbutton(bar,text='Свет',variable=self.light,command=self.render).pack(side='left',padx=6); ttk.Checkbutton(bar,text='Разнести детали',variable=self.exploded,command=self.render).pack(side='left',padx=8); cb=ttk.Combobox(bar,textvariable=self.view,values=['Сборка','Корпус','Лицевая панель','Задняя крышка','Второй слой','Монтаж / полки'],state='readonly',width=20); cb.pack(side='left',padx=5); cb.bind('<<ComboboxSelected>>',lambda e:self.render()); ttk.Button(bar,text='Спереди',command=lambda:self.viewport.orient(0,0)).pack(side='right'); ttk.Button(bar,text='Изометрия',command=lambda:self.viewport.orient(-24,18)).pack(side='right',padx=5)
         self.viewport=Viewport(right,on_ready=self.gpu_ready); self.viewport.pack(fill='both',expand=True)
         ttk.Button(bar,text='Вписать',command=self.viewport.fit).pack(side='right',padx=4)
         tk.Label(right,textvariable=self.info,bg=PANEL,fg=FG,anchor='w',font=('Segoe UI',11),padx=12,pady=10).pack(fill='x'); tk.Label(self,textvariable=self.status,bg=BG,fg='#a5bac9',anchor='w',padx=18,pady=5).pack(fill='x'); self.demo()
@@ -55,21 +76,57 @@ class Studio(tk.Tk):
         self.driver=driver
         if self.result: self.render()
         else: self.status.set('OpenGL: '+driver)
+    def apply_preset(self):
+        for k,v in zip(('face','mode','rear_mode','lighting'),PRESETS[self.preset.get()]): self.vars[k].set(v)
+        self.build()
+    def edit_profile(self):
+        w=tk.Toplevel(self); w.title('Свой профиль: контрольные точки'); w.geometry('520x520')
+        ttk.Label(w,text='Глубина в % : смещение в мм. Двойной щелчок добавляет точку,\nперетаскивание меняет смещение, правая кнопка удаляет точку.',wraplength=490).pack(pady=8)
+        c=tk.Canvas(w,bg='#10151d',height=330,width=490); c.pack(fill='both',expand=True,padx=10)
+        try: pts=[list(map(float,q.split(':'))) for q in self.vars['custom'].get().split(';')]
+        except Exception: pts=[[0,0],[50,3],[100,0]]
+        selected=[None]
+        def xy(t,o): return 32+t/100*(max(100,c.winfo_width())-64),c.winfo_height()/2-o/40*(max(100,c.winfo_height())-44)
+        def inv(x,y): return max(0,min(100,(x-32)/max(1,c.winfo_width()-64)*100)),max(-20,min(20,(c.winfo_height()/2-y)/max(1,c.winfo_height()-44)*40))
+        def redraw():
+            c.delete('all')
+            for o in (-20,-10,0,10,20):
+                x,y=xy(0,o); c.create_line(x,y,xy(100,o)[0],y,fill='#334253'); c.create_text(15,y,text=str(o),fill=FG)
+            coords=[n for t,o in pts for n in xy(t,o)]
+            if len(coords)>=4: c.create_line(*coords,fill=ACCENT,width=3)
+            for i,(t,o) in enumerate(pts):
+                x,y=xy(t,o); c.create_oval(x-6,y-6,x+6,y+6,fill='#e6d6a8' if i==selected[0] else ACCENT,outline='')
+        def closest(e): return min(range(len(pts)),key=lambda i:(xy(*pts[i])[0]-e.x)**2+(xy(*pts[i])[1]-e.y)**2)
+        def click(e): selected[0]=closest(e); redraw()
+        def drag(e):
+            i=selected[0]
+            if i is None or i==0:return
+            t,o=inv(e.x,e.y); t=100 if i==len(pts)-1 else max(pts[i-1][0]+.1,min(pts[i+1][0]-.1,t)); pts[i]=[t,o]; redraw()
+        def add(e):
+            t,o=inv(e.x,e.y)
+            if .1<t<99.9 and all(abs(t-a)>.1 for a,b in pts): pts.append([t,o]); pts.sort(); selected[0]=None; redraw()
+        def remove(e):
+            i=closest(e)
+            if 0<i<len(pts)-1: pts.pop(i); selected[0]=None; redraw()
+        def save():
+            self.vars['custom'].set(';'.join(f'{t:.3f}:{o:.3f}' for t,o in pts)); self.vars['mode'].set('Свой профиль'); w.destroy(); self.build()
+        c.bind('<Configure>',lambda e:redraw()); c.bind('<Button-1>',click); c.bind('<B1-Motion>',drag); c.bind('<Double-Button-1>',add); c.bind('<Button-3>',remove)
+        ttk.Button(w,text='Применить профиль',style='Accent.TButton',command=save).pack(fill='x',padx=10,pady=10)
     def snapshot(self):
         numeric=['height','wall','depth','front','back','gap','rounding','radius','pitch','margin','overlayheight','overlaydepth','overlayx','overlayy']
-        return (self.source,self.font,self.overlay,self.vars['text'].get(),self.vars['mode'].get(),self.oval.get(),tuple((k,self.num(k)) for k in numeric))
+        return (self.source,self.font,self.overlay,self.vars['text'].get(),self.vars['mode'].get(),self.oval.get(),tuple((k,self.num(k)) for k in numeric),tuple((k,self.vars[k].get()) for k in DEFAULTS))
     @staticmethod
     def calculate(key):
-        source,font,overlay,text,mode,oval,values=key; v=dict(values)
+        source,font,overlay,text,mode,oval,values,opts=key; v=dict(values); opt=dict(opts)
         g=svg_geometry(source) if source else text_geometry(text,font)
-        result=profiled(g,**{k:v[k] for k in ['height','wall','depth','front','back','gap','rounding','radius']},oval=oval,mode=mode)
+        result=assembly(g,**{k:v[k] for k in ['height','wall','depth','front','back','gap','rounding','radius']},oval=oval,mode=mode,**opt)
         parts,p,cap,rear,holes=result
-        leds=led_layout(clean(p.intersection(rear)),v['wall'],v['pitch'],v['margin']); extra=None
+        leds=led_layout(clean(p.intersection(rear)),v['wall'],v['pitch'],v['margin']) if not rear.is_empty and not p.intersection(rear).is_empty and opt['lighting']!='Без света' else []; extra=None
         if overlay:
             extra=profiled(svg_geometry(overlay),height=v['overlayheight'],wall=v['wall'],depth=v['overlaydepth'],front=v['front'],back=v['back'],gap=v['gap'],rounding=v['rounding'])
             for name,a in extra[0].items(): parts['layer_'+name]=a+np.array([v['overlayx'],v['overlayy'],v['depth']])
         data={k:smooth_data(a) for k,a in parts.items()}
-        mass=sum(volume(a) for a in parts.values())*1.27/1000
+        mass,_=material_mass(parts,opt)
         return result,leds,extra,data,mass
     def build(self):
         try: key=self.snapshot()
@@ -100,14 +157,14 @@ class Studio(tk.Tk):
             self.export_pending=False; self.status.set('Ошибка построения; прежняя модель сохранена'); messagebox.showerror('Ошибка',str(e)); return
         if self.export_pending: self.export_pending=False; self.export_current()
     def render(self):
-        self.viewport.options(self.view.get(),self.exploded.get(),self.light.get(),self.wire.get())
+        self.viewport.options(self.view.get(),self.exploded.get(),self.light.get(),self.wire.get(),self.vars['lighting'].get(),self.xray.get())
         if not self.result:return
         p=self.result[1]; x0,y0,x1,y1=p.bounds; mass=self.mass
         warn=' | ! превышен стол 420 × 420' if max(x1-x0,y1-y0)>420 else ''
         try:
             cost=mass*self.num('price')/1000+len(self.leds)*self.num('ledprice')
-            self.info.set(f'{x1-x0:.1f} × {y1-y0:.1f} мм | ~{mass:.0f} г PETG | LED: {len(self.leds)} / {len(self.leds)*self.num("ledw"):.1f} Вт | ~{cost:.0f} ₸'+warn)
-        except ValueError: self.info.set(f'{x1-x0:.1f} × {y1-y0:.1f} мм | ~{mass:.0f} г PETG'+warn)
+            self.info.set(f'{x1-x0:.1f} × {y1-y0:.1f} мм | ~{mass:.0f} г | LED: {len(self.leds)} / {len(self.leds)*self.num("ledw"):.1f} Вт | ~{cost:.0f} ₸ (по цене PETG)'+warn)
+        except ValueError: self.info.set(f'{x1-x0:.1f} × {y1-y0:.1f} мм | ~{mass:.0f} г'+warn)
     def pick_overlay(self):
         p=filedialog.askopenfilename(filetypes=[('Вектор SVG','*.svg')]);
         if p: self.overlay=p; self.overlay_label.set(Path(p).name); self.build()
@@ -116,7 +173,7 @@ class Studio(tk.Tk):
         w=tk.Toplevel(self); w.title(title); w.geometry('650x620'); fig=Figure(figsize=(6,5),dpi=100,facecolor=BG); ax=fig.add_subplot(111); ax.set_facecolor(BG); ax.tick_params(colors=FG); cv=FigureCanvasTkAgg(fig,master=w); cv.get_tk_widget().pack(fill='both',expand=True); return fig,ax,cv
     def show_profile(self):
         try:
-            levels=profile_offsets(self.vars['mode'].get(),self.num('radius'),self.num('depth')-self.num('front')-self.num('back')); fig,ax,cv=self.chart_window('Поперечный профиль: наружная / внутренняя стенки'); z=np.array([v[0] for v in levels]); o=np.array([v[1] for v in levels]); ax.plot(o,z,color=ACCENT,label='Наружная'); ax.plot(o-self.num('wall'),z,color='#ffdf91',label='Внутренняя'); ax.fill_betweenx(z,o-self.num('wall'),o,alpha=.25,color=ACCENT); ax.set_xlabel('Смещение контура, мм',color=FG); ax.set_ylabel('Глубина, мм',color=FG); ax.set_aspect('equal'); ax.grid(alpha=.2); ax.legend(); cv.draw()
+            levels=profile_offsets(self.vars['mode'].get(),self.num('radius'),self.num('depth')-self.num('front')-self.num('back'),self.vars['custom'].get()); fig,ax,cv=self.chart_window('Поперечный профиль: наружная / внутренняя стенки'); z=np.array([v[0] for v in levels]); o=np.array([v[1] for v in levels]); ax.plot(o,z,color=ACCENT,label='Наружная'); ax.plot(o-self.num('wall'),z,color='#ffdf91',label='Внутренняя'); ax.fill_betweenx(z,o-self.num('wall'),o,alpha=.25,color=ACCENT); ax.set_xlabel('Смещение контура, мм',color=FG); ax.set_ylabel('Глубина, мм',color=FG); ax.set_aspect('equal'); ax.grid(alpha=.2); ax.legend(); cv.draw()
         except Exception as e: messagebox.showerror('Профиль',str(e))
     def show_led(self):
         if not self.result: return
@@ -134,7 +191,7 @@ class Studio(tk.Tk):
         if not p: return
         try:
             parts,outline,cap,rear,_=self.result
-            if self.split.get() and self.vars['mode'].get()!='Прямой': raise ValueError('Деление работает только для прямого профиля. Отключите деление или выберите прямой профиль.')
+            if self.split.get() and (self.vars['mode'].get()!='Прямой' or self.vars['face'].get()!='Плоское' or self.vars['rear_mode'].get()!='Накладной'): raise ValueError('Деление доступно только для прямого борта, плоского лица и накладного задника.')
             for a in parts.values(): check_mesh(a)
             for k,a in parts.items(): stl(Path(p)/(k+'.stl'),a)
             import trimesh
@@ -150,8 +207,11 @@ class Studio(tk.Tk):
                 segments=split_straight(outline,cap,rear,**{k:self.num(k) for k in ['wall','depth','front','back','bed']})
                 for k,a in segments.items(): check_mesh(a); stl(folder/(k+'.stl'),a)
                 stl(folder/'splice_plate_40x16.stl',splice_plate()); (folder/'README.txt').write_text('Segments named X_Y_part. Glue butt joints; use splice plate where it fits. Full models retain global XY coordinates. Extra layer is not segmented.',encoding='utf-8')
-            svg_export(Path(p)/'04_front_cut.svg',cap); svg_export(Path(p)/'05_back_cut.svg',rear)
-            messagebox.showinfo('Экспорт','Готово: STL деталей, SVG резки и схема LED, GLB сборки.\nПанели приклеиваются к торцам корпуса.'); self.status.set('Экспорт: '+p)
+            if not cap.is_empty: svg_export(Path(p)/'04_front_outline.svg',cap)
+            if not rear.is_empty: svg_export(Path(p)/'05_back_outline.svg',rear)
+            opt={k:self.vars[k].get() for k in DEFAULTS}; total,by=material_mass(parts,opt)
+            (Path(p)/'construction.json').write_text(json.dumps(dict(options=opt,profile=self.vars['mode'].get(),mass_g=by,led_count=len(self.leds),notes='SVG outlines only for flat sheet cutting. Relief is solid. Seats and spacers glue/screw fit test required. LED layout schematic.'),ensure_ascii=False,indent=2),encoding='utf-8')
+            messagebox.showinfo('Экспорт','Готово: STL деталей, SVG контуры и схема LED, GLB сборки.\nПанели приклеиваются к торцам корпуса.'); self.status.set('Экспорт: '+p)
         except Exception as e: messagebox.showerror('Ошибка экспорта',str(e))
     def save_project(self):
         p=filedialog.asksaveasfilename(defaultextension='.clz',filetypes=[('Colorize project','*.clz')]);
