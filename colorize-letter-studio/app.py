@@ -10,30 +10,32 @@ from concurrent.futures import ThreadPoolExecutor
 from structure import *
 from presentation import presentation, temperature_rgb
 from tkinter import colorchooser
+from modern_ui import theme, scroll_panel, SliderField
 BASE=Path(__file__).resolve().parent
-BG='#10151d'; PANEL='#1b2531'; FG='#edf3f9'; ACCENT='#27c5d9'
+BG='#10141c'; PANEL='#181f2a'; FG='#e6edf6'; ACCENT='#32c5d5'
 class Studio(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Colorize Letter Studio 4.0 CAD + Render | Конструктор вывесок'); self.geometry('1400x850'); self.minsize(900,650); self.configure(bg=BG)
+        super().__init__(); self.title('Colorize Letter Studio 4.1 Studio | Конструктор вывесок'); self.geometry('1500x900'); self.minsize(1040,650); self.configure(bg=BG)
         self.source=None; self.overlay=None; self.font=None; self.source_name='Текст'; self.result=None; self.job=None
         self.pool=ThreadPoolExecutor(max_workers=1); self.build_key=None; self.pending_build=None; self.export_pending=False; self.wire=tk.BooleanVar(value=False); self.driver='OpenGL'; self.protocol('WM_DELETE_WINDOW',self.close)
-        style=ttk.Style(self); style.theme_use('clam'); style.configure('.',background=PANEL,foreground=FG,fieldbackground='#273544',bordercolor='#334253',font=('Segoe UI',10)); style.configure('TButton',padding=7); style.map('TButton',background=[('active','#375265')]); style.configure('Accent.TButton',background='#087f92',foreground='white',font=('Segoe UI',10,'bold')); style.configure('TCheckbutton',background=PANEL); style.configure('TEntry',insertcolor=FG); style.map('TCombobox',fieldbackground=[('readonly','#273544')],foreground=[('readonly',FG)])
+        theme(ttk.Style(self))
+        self.option_add('*TCombobox*Listbox.background','#202a37'); self.option_add('*TCombobox*Listbox.foreground',FG); self.option_add('*TCombobox*Listbox.selectBackground','#12606e'); self.option_add('*TCombobox*Listbox.selectForeground','#ffffff')
+        self.rebuild_timer=None
         self.vars={k:tk.StringVar(value=v) for k,v in dict(text='A',height='300',wall='1',depth='60',front='3',back='2.4',gap='0.3',rounding='1',mode='Прямой',radius='2',pitch='35',margin='5',bed='400',price='5500',ledprice='150',ledw='0.72',overlayheight='100',overlaydepth='18',overlayx='90',overlayy='70').items()}; self.vars.update({k:tk.StringVar(value=str(v)) for k,v in DEFAULTS.items()}); self.vars.update({k:tk.StringVar(value=v) for k,v in dict(render_mode='CAD',night='День',kelvin='4000',power='1.0',tint='#fff1d5',halo='#44aaff',light_color='Температура').items()}); self.led_visible=tk.BooleanVar(value=False); self.preset=tk.StringVar(value='Классическая'); self.oval=tk.BooleanVar(value=False); self.split=tk.BooleanVar(value=False); self.light=tk.BooleanVar(value=False); self.overlay_label=tk.StringVar(value='Нет дополнительного контура'); self.exploded=tk.BooleanVar(value=False); self.view=tk.StringVar(value='Сборка'); self.status=tk.StringVar(value='Готов к работе'); self.info=tk.StringVar(value=''); self.source_label=tk.StringVar(value='Источник: текст')
-        header=tk.Frame(self,bg=BG); header.pack(fill='x',padx=18,pady=12); tk.Label(header,text='COLORIZE',font=('Segoe UI',23,'bold'),fg=ACCENT,bg=BG).pack(side='left'); tk.Label(header,text='  LETTER STUDIO  /  4.0 CAD + Render',font=('Segoe UI',15),fg=FG,bg=BG).pack(side='left'); ttk.Button(header,text='Экспорт STL + SVG',style='Accent.TButton',command=self.export).pack(side='right'); ttk.Button(header,text='Открыть SVG',command=self.open_svg).pack(side='right',padx=8)
-        main=tk.Frame(self,bg=BG); main.pack(fill='both',expand=True,padx=14,pady=(0,8)); left=tk.Frame(main,bg=PANEL,width=350); left.pack(side='left',fill='y',padx=(0,10)); left.pack_propagate(False); notebook=ttk.Notebook(left); notebook.pack(fill='both',expand=True); left=ttk.Frame(notebook); adv=ttk.Frame(notebook); notebook.add(left,text='Корпус'); notebook.add(adv,text='LED / слои'); structure=ttk.Frame(notebook); notebook.add(structure,text='Конструкция'); render_tab=ttk.Frame(notebook); notebook.add(render_tab,text='Render'); right=tk.Frame(main,bg=BG); right.pack(side='left',fill='both',expand=True)
+        header=tk.Frame(self,bg=BG); header.pack(fill='x',padx=18,pady=12); tk.Label(header,text='COLORIZE',font=('Segoe UI',23,'bold'),fg=ACCENT,bg=BG).pack(side='left'); tk.Label(header,text='  LETTER STUDIO  /  4.1 Studio',font=('Segoe UI',15),fg=FG,bg=BG).pack(side='left'); ttk.Button(header,text='Экспорт STL + SVG',style='Accent.TButton',command=self.export).pack(side='right'); ttk.Button(header,text='Открыть SVG',command=self.open_svg).pack(side='right',padx=8)
+        main=tk.Frame(self,bg=BG); main.pack(fill='both',expand=True,padx=14,pady=(0,8)); left=tk.Frame(main,bg=PANEL,width=365); left.pack(side='left',fill='y',padx=(0,10)); left.pack_propagate(False); notebook=ttk.Notebook(left); notebook.pack(fill='both',expand=True); left=ttk.Frame(notebook); adv=ttk.Frame(notebook); notebook.add(left,text='Размеры'); notebook.add(adv,text='LED'); structure=ttk.Frame(notebook); notebook.add(structure,text='Форма'); render_tab=ttk.Frame(notebook); notebook.add(render_tab,text='Render'); right=tk.Frame(main,bg=BG); right.pack(side='left',fill='both',expand=True)
+        left=scroll_panel(left); adv=scroll_panel(adv); render_tab=scroll_panel(render_tab)
         def heading(s): tk.Label(left,text=s,bg=PANEL,fg=ACCENT,font=('Segoe UI',11,'bold'),anchor='w').pack(fill='x',padx=13,pady=(12,5))
         heading('01 / КОНТУР'); tk.Label(left,textvariable=self.source_label,bg=PANEL,fg=FG,wraplength=270,justify='left').pack(anchor='w',padx=13); ttk.Entry(left,textvariable=self.vars['text']).pack(fill='x',padx=13,pady=5); r=ttk.Frame(left); r.pack(fill='x',padx=13); ttk.Button(r,text='Из текста',command=self.use_text).pack(side='left',expand=True,fill='x'); ttk.Button(r,text='Шрифт TTF',command=self.pick_font).pack(side='left',expand=True,fill='x',padx=(5,0)); ttk.Button(left,text='Пример A Wave',command=self.demo).pack(fill='x',padx=13,pady=5)
         heading('02 / РАЗМЕРЫ, ММ')
         for k,title in [('height','Высота'),('wall','Стенка'),('depth','Глубина общая'),('front','Лицевая панель'),('back','Задняя крышка'),('gap','Отступ крышек от края'),('rounding','Скругление контура')]:
-            r=ttk.Frame(left); r.pack(fill='x',padx=13,pady=2); ttk.Label(r,text=title).pack(side='left'); e=ttk.Entry(r,textvariable=self.vars[k],width=8,justify='right'); e.pack(side='right'); e.bind('<Return>',lambda e:self.build());
+            SliderField(left,k,title,self.vars[k],self.schedule_build)
         ttk.Checkbutton(left,text='Перфорация задника',variable=self.oval,command=self.build).pack(anchor='w',padx=13,pady=5)
         ttk.Button(left,text='Построить 3D-модель',style='Accent.TButton',command=self.build).pack(fill='x',padx=13,pady=8)
         heading('03 / ПРОЕКТ'); r=ttk.Frame(left); r.pack(fill='x',padx=13); ttk.Button(r,text='Сохранить',command=self.save_project).pack(side='left',expand=True,fill='x'); ttk.Button(r,text='Загрузить',command=self.load_project).pack(side='left',expand=True,fill='x',padx=(5,0)); tk.Label(left,text='PETG · сопло 0,8 мм\nСтенка 1 мм = одна линия 1 мм',bg=PANEL,fg='#a5bac9',justify='left',font=('Segoe UI',9)).pack(anchor='w',padx=13,pady=8)
         def field(parent,k,title):
-            r=ttk.Frame(parent); r.pack(fill='x',padx=10,pady=2); ttk.Label(r,text=title).pack(side='left'); e=ttk.Entry(r,textvariable=self.vars[k],width=8,justify='right'); e.pack(side='right'); e.bind('<Return>',lambda e:self.build())
-        # Scrollable construction tab: all independent geometry parameters.
-        sc=tk.Canvas(structure,bg=PANEL,highlightthickness=0); sb=ttk.Scrollbar(structure,orient='vertical',command=sc.yview); sb.pack(side='right',fill='y'); sc.pack(side='left',fill='both',expand=True); sc.configure(yscrollcommand=sb.set)
-        panel=ttk.Frame(sc); win=sc.create_window(0,0,window=panel,anchor='nw'); panel.bind('<Configure>',lambda e:sc.configure(scrollregion=sc.bbox('all'))); sc.bind('<Configure>',lambda e:sc.itemconfigure(win,width=e.width))
+            SliderField(parent,k,title,self.vars[k],self.schedule_build)
+        panel=scroll_panel(structure)
         def heading3(title): ttk.Label(panel,text=title,foreground=ACCENT,font=('Segoe UI',10,'bold')).pack(anchor='w',padx=10,pady=(10,4))
         def combo(title,key,choices):
             ttk.Label(panel,text=title).pack(anchor='w',padx=10,pady=(3,0)); cb=ttk.Combobox(panel,textvariable=self.vars[key],values=choices,state='readonly'); cb.pack(fill='x',padx=10,pady=2); cb.bind('<<ComboboxSelected>>',lambda e:self.build())
@@ -55,7 +57,7 @@ class Studio(tk.Tk):
         for k,t in [('face_material','Лицо'),('body_material','Борт'),('rear_material','Задник')]: combo(t,k,MATERIALS)
         ttk.Button(panel,text='Построить конструкцию',style='Accent.TButton',command=self.build).pack(fill='x',padx=10,pady=10)
         ttk.Button(panel,text='Проверка печати',command=self.print_check).pack(fill='x',padx=10,pady=6)
-        notebook.select(structure)
+        notebook.select(0)
         ttk.Label(adv,text='LED / СЕБЕСТОИМОСТЬ').pack(anchor='w',padx=10,pady=(8,4))
         for k,t in [('pitch','Шаг LED, мм'),('margin','Отступ центра LED, мм'),('ledw','Вт / модуль'),('ledprice','₸ / модуль'),('price','₸ / кг пластика')]: field(adv,k,t)
         ttk.Button(adv,text='Схема LED',command=self.show_led).pack(fill='x',padx=10,pady=4)
@@ -67,7 +69,7 @@ class Studio(tk.Tk):
             ttk.Label(render_tab,text=title).pack(anchor='w',padx=12); b=ttk.Combobox(render_tab,textvariable=self.vars[key],values=choices,state='readonly'); b.pack(fill='x',padx=12,pady=(3,9)); b.bind('<<ComboboxSelected>>',lambda e:self.render())
         render_choice('Режим','render_mode',['CAD','Render']); render_choice('Окружение','night',['День','Ночь']); render_choice('Цвет света','light_color',['Температура','RGB'])
         for k,title in [('kelvin','Температура, K (2200–10000)'),('power','Яркость (0–3)')]:
-            ttk.Label(render_tab,text=title).pack(anchor='w',padx=12); e=ttk.Entry(render_tab,textvariable=self.vars[k]); e.pack(fill='x',padx=12,pady=(3,8)); e.bind('<Return>',lambda e:self.render())
+            SliderField(render_tab,k,title,self.vars[k],self.render,live=True)
         ttk.Button(render_tab,text='Цвет лицевого света',command=lambda:self.choose_color('tint')).pack(fill='x',padx=12,pady=4)
         ttk.Button(render_tab,text='Цвет контражура',command=lambda:self.choose_color('halo')).pack(fill='x',padx=12,pady=4)
         ttk.Checkbutton(render_tab,text='Включить подсветку',variable=self.light,command=self.render).pack(anchor='w',padx=12,pady=5)
@@ -77,9 +79,22 @@ class Studio(tk.Tk):
         ttk.Label(render_tab,text='Ореол на стене и локальные источники LED — приближённая визуализация, не расчёт освещённости.',wraplength=290).pack(anchor='w',padx=12,pady=12)
         ttk.Button(adv,text='Экспорт образца защёлки',command=self.export_clip).pack(fill='x',padx=10,pady=4)
         bar=ttk.Frame(right); bar.pack(fill='x',pady=(0,6)); self.xray=tk.BooleanVar(value=False); ttk.Checkbutton(bar,text='X-Ray',variable=self.xray,command=self.render).pack(side='left',padx=4); ttk.Checkbutton(bar,text='Сетка',variable=self.wire,command=self.render).pack(side='left',padx=6); ttk.Checkbutton(bar,text='Свет',variable=self.light,command=self.render).pack(side='left',padx=6); ttk.Checkbutton(bar,text='Разнести детали',variable=self.exploded,command=self.render).pack(side='left',padx=8); cb=ttk.Combobox(bar,textvariable=self.view,values=['Сборка','Корпус','Лицевая панель','Задняя крышка','Второй слой','Монтаж / полки'],state='readonly',width=20); cb.pack(side='left',padx=5); cb.bind('<<ComboboxSelected>>',lambda e:self.render()); ttk.Button(bar,text='Спереди',command=lambda:self.viewport.orient(0,0)).pack(side='right'); ttk.Button(bar,text='Изометрия',command=lambda:self.viewport.orient(-24,18)).pack(side='right',padx=5)
+        secondbar=ttk.Frame(right); secondbar.pack(fill='x',pady=(0,4))
+        ttk.Button(secondbar,text='CAD',command=lambda:self.set_view_mode(False)).pack(side='left',padx=3)
+        ttk.Button(secondbar,text='Render',style='Accent.TButton',command=lambda:self.set_view_mode(True)).pack(side='left',padx=3)
+        ttk.Label(secondbar,text='  ЛКМ — вращение  •  ПКМ — панорама  •  Колесо — масштаб',foreground='#9aaec0').pack(side='left',padx=5)
         self.viewport=Viewport(right,on_ready=self.gpu_ready); self.viewport.pack(fill='both',expand=True)
         ttk.Button(bar,text='Вписать',command=self.viewport.fit).pack(side='right',padx=4)
         tk.Label(right,textvariable=self.info,bg=PANEL,fg=FG,anchor='w',font=('Segoe UI',11),padx=12,pady=10).pack(fill='x'); tk.Label(self,textvariable=self.status,bg=BG,fg='#a5bac9',anchor='w',padx=18,pady=5).pack(fill='x'); self.demo()
+    def set_view_mode(self,render):
+        self.vars['render_mode'].set('Render' if render else 'CAD')
+        if render:self.light.set(True)
+        self.render()
+    def schedule_build(self):
+        if self.rebuild_timer is not None:self.after_cancel(self.rebuild_timer)
+        self.rebuild_timer=self.after(180,self.scheduled_build)
+    def scheduled_build(self):
+        self.rebuild_timer=None; self.build()
     def num(self,k): return float(self.vars[k].get().replace(',','.'))
     def use_text(self): self.source=None; self.source_label.set('Источник: текст'); self.build()
     def pick_font(self):
@@ -193,6 +208,7 @@ class Studio(tk.Tk):
         try: key=self.snapshot()
         except Exception as e:
             self.export_pending=False; messagebox.showerror('Размеры',str(e)); return
+        if self.rebuild_timer is not None:self.after_cancel(self.rebuild_timer); self.rebuild_timer=None
         if self.job is not None:
             self.pending_build=key
             return
@@ -213,7 +229,9 @@ class Studio(tk.Tk):
         try:
             self.result,self.leds,self.overlay_result,data,self.mass,scene=job.result()
             self.viewport.set_presentation(scene)
-            self.build_key=key; self.viewport.set_parts(data); self.render()
+            old=self.build_key; self.build_key=key
+            reset=old is None or old[:5]!=key[:5] or dict(old[6]).get('height')!=dict(key[6]).get('height')
+            self.viewport.set_parts(data,reset=reset); self.render()
             self.status.set('OpenGL: '+self.driver+' | ЛКМ: вращение · ПКМ/СКМ: сдвиг · колесо: масштаб')
         except Exception as e:
             self.export_pending=False; self.status.set('Ошибка построения; прежняя модель сохранена'); messagebox.showerror('Ошибка',str(e)); return
