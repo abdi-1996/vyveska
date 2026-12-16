@@ -5,7 +5,7 @@ from shapely.geometry import MultiPoint
 def offset(g,d):
     return clean(g.buffer(d,quad_segs=8)) if abs(d)>1e-8 else g
 
-def hollow_relief(cap,z,relief,thickness,kind):
+def hollow_relief(cap,z,relief,thickness,kind,lip_outer=None,lip_inner=None,lip_depth=0):
     if thickness<=0 or relief<=0: raise ValueError('Проверьте толщину и рельеф.')
     chunks=[]
     for p in polygons(cap):
@@ -23,7 +23,19 @@ def hollow_relief(cap,z,relief,thickness,kind):
         inner=[(z+dz(t),offset(p,off(t)-thickness)) for t in ts]
         if any(q.geom_type!='Polygon' or q.is_empty or len(q.interiors)!=len(p.interiors) for _,q in outer+inner): raise ValueError('Рельеф меняет топологию; уменьшите высоту или толщину.')
         # Outer vertical rim runs from z to z+thickness. Inner starts at z.
-        faces=[surface(clean(p.difference(inner[0][1])),z,False),transition(p,p,z,z+thickness)]
+        if lip_outer is None:
+            faces=[surface(clean(p.difference(inner[0][1])),z,False)]
+        else:
+            lo=clean(lip_outer.intersection(p)); li=clean(lip_inner.intersection(p))
+            if lo.is_empty or li.is_empty or li.difference(lo).area>1e-7 or lo.difference(p).area>1e-7 or li.difference(inner[0][1]).area>1e-7:
+                raise ValueError('Посадочный пояс не помещается в полое лицо.')
+            # Build continuous oriented shell directly, without coincident boolean seams.
+            faces=[surface(clean(p.difference(lo)),z,False),
+                   transition(lo,lo,z-lip_depth,z),
+                   surface(clean(lo.difference(li)),z-lip_depth,False),
+                   transition(li,li,z-lip_depth,z,True),
+                   surface(clean(inner[0][1].difference(li)),z,True)]
+        faces.append(transition(p,p,z,z+thickness))
         for (za,a),(zb,b) in zip(outer,outer[1:]): faces.append(transition(a,b,za,zb))
         for (za,a),(zb,b) in zip(inner,inner[1:]): faces.append(transition(a,b,za,zb,True))
         faces.extend([surface(outer[-1][1],outer[-1][0],True),surface(inner[-1][1],inner[-1][0],False)])
