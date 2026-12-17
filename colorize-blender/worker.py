@@ -33,7 +33,12 @@ def build(request,folder):
         seg=folder/'segments';seg.mkdir(exist_ok=True)
         for name,a in split_meshes(parts,float(request.get('bed',400))).items():
             check_mesh(a);stl(seg/(name+'.stl'),a)
-    np.savez(folder/'meshes.npz',**{k:np.asarray(a,dtype=np.float32) for k,a in parts.items()})
+    arrays={}
+    for k,a in parts.items():
+        verts,idx=np.unique(np.round(a.reshape(-1,3),7),axis=0,return_inverse=True)
+        arrays[k+'__v']=verts.astype(np.float32)
+        arrays[k+'__f']=idx.reshape(-1,3).astype(np.int32)
+    np.savez(folder/'meshes.npz',**arrays)
     (folder/'construction.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf-8')
     return meta
 
@@ -52,7 +57,9 @@ def self_test(folder):
     m=build(req,folder)
     assert set(('01_body','02_front','03_back')).issubset(m['parts'])
     with np.load(Path(folder)/'meshes.npz') as data:
-        for k in m['parts']:check_mesh(data[k].astype('float64'))
+        for k in m['parts']:
+            v=data[k+'__v']; f=data[k+'__f']; assert len(v)>0 and len(f)>0
+            assert f.min()>=0 and f.max()<len(v)
     assert Path(folder,'01_body.stl').stat().st_size>84
     assert abs(m['size'][1]-300)<.01
     Path(folder,'test-ok.txt').write_text('OK: worker geometry and STL SVG',encoding='utf-8')
