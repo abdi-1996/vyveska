@@ -56,12 +56,17 @@ class SliderField(ttk.Frame):
         row=ttk.Frame(self); row.pack(fill='x')
         ttk.Label(row,text=title).pack(side='left')
         entry=ttk.Entry(row,textvariable=var,width=8,justify='right'); entry.pack(side='right')
-        entry.bind('<Return>',lambda e:changed())
+        self.entry=entry; self.label=row.winfo_children()[0]; self.last_value=var.get(); self.enabled=True
+        def commit(e):
+            if self.enabled and self.last_value!=var.get(): self.last_value=var.get(); changed()
+        entry.bind('<Return>',commit); entry.bind('<FocusOut>',commit)
         self.c=tk.Canvas(self,height=19,bg=PANEL,highlightthickness=0,borderwidth=0,cursor='hand2')
         self.c.pack(fill='x',pady=(1,0)); self.c.bind('<Configure>',lambda e:self.paint())
         self.c.bind('<ButtonPress-1>',self.start); self.c.bind('<B1-Motion>',self.move); self.c.bind('<ButtonRelease-1>',self.end)
         self.trace=var.trace_add('write',lambda *a:self.paint())
         self.bind('<Destroy>',self.destroy_trace,add='+')
+    def set_enabled(self,on):
+        self.enabled=bool(on); self.entry.configure(state='normal' if on else 'disabled'); self.label.configure(foreground=FG if on else MUTED); self.paint()
     def destroy_trace(self,event):
         if event.widget is self:
             try:self.var.trace_remove('write',self.trace)
@@ -72,15 +77,20 @@ class SliderField(ttk.Frame):
             if not math.isfinite(v): return
             w=max(20,self.c.winfo_width()); x=8+(w-16)*max(0,min(1,(v-self.lo)/(self.hi-self.lo)))
             self.c.delete('all'); self.c.create_line(8,9,w-8,9,fill=BORDER,width=4,capstyle='round')
-            self.c.create_line(8,9,x,9,fill=ACCENT,width=4,capstyle='round')
-            self.c.create_oval(x-5,4,x+5,14,fill=FG,outline=ACCENT,width=1)
+            self.c.create_line(8,9,x,9,fill=ACCENT if self.enabled else BORDER,width=4,capstyle='round')
+            self.c.create_oval(x-5,4,x+5,14,fill=FG if self.enabled else MUTED,outline=ACCENT if self.enabled else BORDER,width=1)
         except (ValueError,tk.TclError):pass
-    def start(self,e): self.dragging=True; self.move(e)
+    def start(self,e):
+        if not self.enabled:return
+        self.dragging=True; self.move(e)
     def move(self,e):
+        if not self.enabled or not self.dragging:return
         x=max(0,min(1,(e.x-8)/max(1,self.c.winfo_width()-16)))
         val=self.lo+round(x*(self.hi-self.lo)/self.step)*self.step
         val=max(self.lo,min(self.hi,val)); self.var.set(f'{val:.3f}'.rstrip('0').rstrip('.'))
+        self.last_value=self.var.get()
         if self.live:self.changed()
     def end(self,e):
+        if not self.dragging:return
         self.move(e); self.dragging=False
         if not self.live:self.changed()
