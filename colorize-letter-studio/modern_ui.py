@@ -66,6 +66,7 @@ class SliderField(ttk.Frame):
         self.trace=var.trace_add('write',lambda *a:self.paint())
         self.bind('<Destroy>',self.destroy_trace,add='+')
     def set_enabled(self,on):
+        if self.enabled==bool(on):return
         self.enabled=bool(on); self.entry.configure(state='normal' if on else 'disabled'); self.label.configure(foreground=FG if on else MUTED); self.paint()
     def destroy_trace(self,event):
         if event.widget is self:
