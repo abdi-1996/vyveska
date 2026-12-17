@@ -3,7 +3,7 @@ setlocal
 set PYTHONUTF8=1
 set PYTHONIOENCODING=utf-8
 cd /d "%~dp0"
-echo Colorize Letter Studio 4.2 Assembly - integrated stepped hollow lip fix - Windows x64 EXE build
+echo Colorize Letter Studio 4.2 Assembly - stepped flat and hollow mating covers - Windows x64 EXE build
 where py >nul 2>&1
 if errorlevel 1 goto pythonfallback
 py -3.12-64 -m venv .buildenv
