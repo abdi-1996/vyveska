@@ -6,25 +6,31 @@ from OpenGL import GL as gl
 from pyopengltk import OpenGLFrame
 
 def smooth_data(tri,angle=40):
-    """Adjust crease angle in degrees; zero uses flat face normals."""
+    """Batched crease normals; deduplicate identical coplanar faces per vertex."""
     tri=np.asarray(tri,dtype=np.float64)
     n=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
     n/=np.maximum(np.linalg.norm(n,axis=1)[:,None],1e-15)
-    pts=tri.reshape(-1,3)
-    _,idx=np.unique(np.round(pts,5),axis=0,return_inverse=True)
-    idx=idx.reshape(-1)
-    normals=np.repeat(n,3,axis=0); result=normals.copy()
-    if angle<=0: return np.ascontiguousarray(np.column_stack((pts,normals)),dtype=np.float32)
-    cutoff=float(np.cos(np.radians(min(89,max(0,angle)))))
-    order=np.argsort(idx,kind='stable'); cuts=np.flatnonzero(np.diff(idx[order]))+1
-    for ids in np.split(order,cuts):
-        if len(ids)<2: continue
-        a=normals[ids]
-        # Unique normals avoid bias from arbitrary triangulation of flat regions.
-        unique=np.unique(np.round(a,7),axis=0)
-        if len(unique)==1: continue
-        b=(a@unique.T>=cutoff)@unique
-        result[ids]=b/np.maximum(np.linalg.norm(b,axis=1)[:,None],1e-15)
+    pts=tri.reshape(-1,3); normals=np.repeat(n,3,axis=0)
+    if angle<=0 or not len(pts): return np.ascontiguousarray(np.column_stack((pts,normals)),dtype=np.float32)
+    _,ids=np.unique(np.round(pts,5),axis=0,return_inverse=True)
+    ids=ids.reshape(-1)
+    unique,reverse=np.unique(np.column_stack((ids,np.round(normals,7))),axis=0,return_inverse=True)
+    reverse=reverse.reshape(-1)
+    vertices=unique[:,0].astype(np.int64); ns=unique[:,1:]
+    _,starts,counts=np.unique(vertices,return_index=True,return_counts=True)
+    result=ns.copy(); cutoff=float(np.cos(np.radians(min(89,max(0,angle)))))
+    for degree in np.unique(counts):
+        if degree<2:continue
+        group=starts[counts==degree]
+        # Limit temporary arrays for high-valence vertices.
+        batch=max(1,min(4096,1000000//(int(degree)**2)))
+        for first in range(0,len(group),batch):
+            idx=group[first:first+batch,None]+np.arange(degree)[None,:]
+            a=ns[idx]
+            dots=np.matmul(a,np.swapaxes(a,1,2))
+            sums=np.matmul((dots>=cutoff).astype(np.float64),a)
+            result[idx]=sums/np.maximum(np.linalg.norm(sums,axis=2,keepdims=True),1e-15)
+    result=result[reverse]
     return np.ascontiguousarray(np.column_stack((pts,result)),dtype=np.float32)
 
 class Viewport(OpenGLFrame):
@@ -152,6 +158,7 @@ void main(){
     def options(self,selection,exploded,light,wire,lighting='Лицевая',xray=False):
         self.selection=selection; self.exploded=exploded; self.light=light; self.wire=wire; self.lighting=lighting; self.xray=xray; self.request()
     def set_presentation(self,scene):
+        if self.presentation is scene:return
         self.presentation=scene; self.texture_pending=True; self.request()
     def render_options(self,mode,night,leds,tint,halo,power,materials):
         self.render_mode=mode; self.night=night; self.led_visible=leds
@@ -202,10 +209,12 @@ void main(){
         self.tkSwapBuffers(); return True
     def upload(self):
         if self.pending is None:return
-        for vbo,count,data in self.gpu.values():
-            if vbo: gl.glDeleteBuffers(1,[vbo])
-        self.gpu={}; self.parts=self.pending; self.pending=None
+        old=self.gpu; self.gpu={}; self.parts=self.pending; self.pending=None
         for name,a in self.parts.items():
+            previous=old.pop(name,None)
+            if previous is not None and previous[2] is a:
+                self.gpu[name]=previous; continue
+            if previous is not None and previous[0]: gl.glDeleteBuffers(1,[previous[0]])
             vbo=0
             try:
                 if gl.glGenBuffers:
@@ -218,6 +227,8 @@ void main(){
                     except Exception: pass
                 vbo=0
             self.gpu[name]=(vbo,len(a),a)
+        for vbo,count,data in old.values():
+            if vbo:gl.glDeleteBuffers(1,[vbo])
     def draw_mesh(self,item):
         vbo,count,a=item
         if vbo:
@@ -301,7 +312,7 @@ void main(){
             if preview and (not show_internal or self.selection!='Сборка'):continue
             if selected and name!=selected:continue
             if self.selection=='Второй слой' and not (name.startswith('layer_') or name=='05_layer_front'):continue
-            if self.selection=='Монтаж / полки' and not any(k in name for k in ('seat','spacer','second_back')):continue
+            if self.selection=='Монтаж / полки' and not (name=='01_body' or any(k in name for k in ('seat','spacer','second_back'))):continue
             if self.xray and self.selection=='Сборка' and (name.endswith('front') or name=='01_body'):continue
             gl.glPushMatrix()
             if self.exploded and not selected:
@@ -320,7 +331,7 @@ void main(){
                 elif body and self.lighting in ('Боковая','Полное свечение'): emission=(.15,.60,.75,1)
                 elif name.endswith('back') and self.lighting in ('Контражурная','Двойная'): emission=(.04,.44,.64,1)
                 elif body and self.lighting=='Контурная': emission=(.08,.36,.44,1)
-            if self.render_mode and self.light:
+            if self.light:
                 if lens or (front and self.lighting in ('Лицевая','Двойная','Полное свечение','RGB')):
                     emission=tuple(min(1,v*self.power) for v in self.tint)+(1,)
                 elif body and self.lighting in ('Боковая','Полное свечение','Контурная'):
