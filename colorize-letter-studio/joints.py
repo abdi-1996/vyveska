@@ -43,23 +43,26 @@ def integrated_seat(body,p,wall,offset,levels,base,a,b,inside):
     return union(body,np.concatenate(faces))
 
 def mating_lip(cover,p,cap,wall,offset,levels,base,end,depth,thick,clearance,front=True,cover_thickness=1):
-    # A constant-width tongue fits the narrowest opening along its entire insertion path.
+    # All callers here supply a flat extruded plate. Build the stepped mesh
+    # directly using shared boundaries, avoiding coplanar Boolean seams.
     a,b=(end-depth,end) if front else (end,end+depth)
     outer=aperture(p,wall,offset,levels,base,a,b,clearance)
     inner=valid(off(outer,-thick),'Пояс крышки')
     if len(polygons(outer))!=len(polygons(inner)): raise ValueError('Пояс не помещается в узкие части контура.')
-    eps=min(.3,cover_thickness*.3)
-    # Shoulder attaches the tongue to the original rim; it lies on the cover side only.
-    # Preserve the actual perimeter of perforated and hollow covers.
-    shoulder=ring(cap,inner)
-    tongue_shape=valid(clean(ring(outer,inner).intersection(cap)),'Пояс крышки')
+    tongue=valid(clean(ring(outer,inner).intersection(off(cap,-.05))),'Пояс крышки')
+    shoulder=valid(clean(cap.difference(tongue)),'Торец крышки')
+    z0=float(cover[:,:,2].min()); z1=float(cover[:,:,2].max())
     if front:
-        tongue=extrude(tongue_shape,a,end+eps)
-        bridge=extrude(shoulder,end,end+eps)
+        if abs(z0-end)>1e-6: raise ValueError('Несовместимая высота передней крышки.')
+        faces=[surface(tongue,a,False),transition(tongue,tongue,a,end),
+               surface(shoulder,end,False),transition(cap,cap,end,z1),surface(cap,z1,True)]
     else:
-        tongue=extrude(tongue_shape,end-eps,b)
-        bridge=extrude(shoulder,end-eps,end)
-    return union(cover,tongue,bridge)
+        if abs(z1-end)>1e-6: raise ValueError('Несовместимая высота задней крышки.')
+        faces=[surface(cap,z0,False),transition(cap,cap,z0,end),surface(shoulder,end,True),
+               transition(tongue,tongue,end,b),surface(tongue,b,True)]
+    result=np.concatenate(faces)
+    if check_mesh(result).volume<=0: raise ValueError('Ошибка объёма посадочного пояса.')
+    return result
 
 def screw_joint(body,cover,p,cap,wall,offset,levels,base,end,depth,pitch,front=False):
     # Internal continuous flange, local M3 pilot holes and matching cover holes.
