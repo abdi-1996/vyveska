@@ -26,7 +26,9 @@ def main():
         env['BLENDER_USER_CONFIG']=str(HOME/'config')
         env['BLENDER_USER_SCRIPTS']=str(HOME/'scripts')
         # Do not pass PyInstaller's private runtime into Blender.
-        for k in ('PYTHONHOME','PYTHONPATH','TCL_LIBRARY','TK_LIBRARY','_MEIPASS2'):env.pop(k,None)
+        for k in list(env):
+            if k in ('PYTHONHOME','PYTHONPATH','TCL_LIBRARY','TK_LIBRARY','_MEIPASS2') or k.startswith('_PYI_'):env.pop(k,None)
+        env['PYINSTALLER_RESET_ENVIRONMENT']='1'
         import ctypes
         if os.name=='nt':ctypes.windll.kernel32.SetDllDirectoryW(None)
         with open(HOME/'blender.log','ab') as log:
