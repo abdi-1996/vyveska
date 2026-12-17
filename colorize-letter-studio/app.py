@@ -7,6 +7,8 @@ from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from viewport import Viewport, smooth_data
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+import time
 from structure import *
 from presentation import presentation, temperature_rgb
 from tkinter import colorchooser
@@ -47,28 +49,79 @@ def export_files(p,result,leds,overlay,opt,profile,split=False,bed=400,strict=Fa
         return str(e)
     return None
 
+GEOM_NUM=('height','wall','depth','front','back','gap','rounding','radius')
+@lru_cache(maxsize=1)
+def cached_geometry(key):
+    source,font,overlay,text,mode,oval,nums,opts=key
+    v=dict(nums); opt=dict(opts)
+    g=svg_geometry(source) if source else text_geometry(text,font)
+    result=assembly(g,**{k:v[k] for k in GEOM_NUM},oval=oval,mode=mode,**opt)
+    parts=result[0]; extra=None
+    if overlay:
+        extra=profiled(svg_geometry(overlay),height=v['overlayheight'],wall=v['wall'],depth=v['overlaydepth'],front=v['front'],back=v['back'],gap=v['gap'],rounding=v['rounding'])
+        for name,a in extra[0].items(): parts['layer_'+name]=a+np.array([v['overlayx'],v['overlayy'],v['depth']])
+    return result,extra
+
+@lru_cache(maxsize=2)
+def cached_normals(key,angle):
+    result,_=cached_geometry(key)
+    return {k:smooth_data(a,angle) for k,a in result[0].items()}
+
+@lru_cache(maxsize=1)
+def cached_presentation(key,pitch,margin,lighting,standoff):
+    result,_=cached_geometry(key)
+    parts,p,cap,rear,_=result; wall=dict(key[6])['wall']
+    led_area=clean(p.intersection(rear)) if not rear.is_empty else GeometryCollection()
+    leds=led_layout(led_area,wall,pitch,margin) if not led_area.is_empty and lighting!='Без света' else []
+    return leds,presentation(parts,p,leds,standoff)
+
+def geometry_key(key):
+    source,font,overlay,text,mode,oval,nums,opts=key
+    v=dict(nums); opt=dict(opts)
+    # Render-only parameters cannot invalidate the production geometry.
+    for k in ('lighting','face_material','body_material','rear_material'): opt.pop(k,None)
+    if opt['rear_mode'] not in ('На ножках','Двойной'): opt.pop('standoff',None)
+    if mode=='Прямой':v['radius']=0
+    if mode!='Свой профиль':
+        opt.pop('custom',None); opt.pop('curve',None)
+    if opt['face'] not in ('Выпуклое','Гранёное','Выступающее','Два уровня'):opt.pop('relief',None)
+    if opt['face'] not in ('Выпуклое','Гранёное'):opt.pop('relief_shell',None)
+    if opt['face']!='Утопленное' and opt['rear_mode']!='Вставной':opt.pop('recess',None)
+    if opt['face'] not in ('Утопленное','Выступающее','Два уровня') and opt['rear_mode']!='Вставной':opt.pop('seat',None)
+    if opt['face']!='С юбкой' and opt['rear_mode'] not in ('С юбкой','Наружная крышка'):opt.pop('skirt',None)
+    if opt['face']!='Перфорированное' and not oval:
+        for k in ('pattern','pattern_w','pattern_h'):opt.pop(k,None)
+        if opt['face']!='Voronoi':opt.pop('pattern_pitch',None)
+    if opt['face']!='Voronoi':opt.pop('voronoi_web',None)
+    if opt['side_holes']!='Да':
+        opt.pop('side_pitch',None);opt.pop('side_diameter',None)
+    if 'Винты M3' not in (opt['face_joint'],opt['rear_joint']):opt.pop('screw_pitch',None)
+    keys=list(GEOM_NUM)+(['overlayheight','overlaydepth','overlayx','overlayy'] if overlay else [])
+    return (source,font,overlay,text if not source else '',mode,oval,tuple((k,v[k]) for k in keys),tuple(sorted(opt.items())))
+
 class Studio(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Colorize Letter Studio 4.2.1 Export Fix | Конструктор вывесок'); self.geometry('1500x900'); self.minsize(1040,650); self.configure(bg=BG)
+        super().__init__(); self.title('Colorize Letter Studio 4.2.2 Performance | Конструктор вывесок'); self.geometry('1500x900'); self.minsize(1040,650); self.configure(bg=BG)
         self.source=None; self.overlay=None; self.font=None; self.source_name='Текст'; self.result=None; self.job=None
         self.pool=ThreadPoolExecutor(max_workers=1); self.build_key=None; self.pending_build=None; self.export_pending=False; self.wire=tk.BooleanVar(value=False); self.driver='OpenGL'; self.protocol('WM_DELETE_WINDOW',self.close)
         theme(ttk.Style(self))
         self.option_add('*TCombobox*Listbox.background','#202a37'); self.option_add('*TCombobox*Listbox.foreground',FG); self.option_add('*TCombobox*Listbox.selectBackground','#12606e'); self.option_add('*TCombobox*Listbox.selectForeground','#ffffff')
-        self.rebuild_timer=None
+        self.rebuild_timer=None; self.fields={}; self.joint_select={}; self.export_job=None; self.export_pool=ThreadPoolExecutor(max_workers=1)
         self.vars={k:tk.StringVar(value=v) for k,v in dict(text='A',height='300',wall='1',depth='60',front='3',back='2.4',gap='0.3',rounding='1',mode='Прямой',radius='2',pitch='35',margin='5',bed='400',price='5500',ledprice='150',ledw='0.72',overlayheight='100',overlaydepth='18',overlayx='90',overlayy='70',smooth='65').items()}; self.vars.update({k:tk.StringVar(value=str(v)) for k,v in DEFAULTS.items()}); self.vars.update({k:tk.StringVar(value=v) for k,v in dict(render_mode='CAD',night='День',kelvin='4000',power='1.0',tint='#fff1d5',halo='#44aaff',light_color='Температура').items()}); self.led_visible=tk.BooleanVar(value=False); self.preset=tk.StringVar(value='Классическая'); self.oval=tk.BooleanVar(value=False); self.split=tk.BooleanVar(value=False); self.light=tk.BooleanVar(value=False); self.overlay_label=tk.StringVar(value='Нет дополнительного контура'); self.exploded=tk.BooleanVar(value=False); self.view=tk.StringVar(value='Сборка'); self.status=tk.StringVar(value='Готов к работе'); self.info=tk.StringVar(value=''); self.source_label=tk.StringVar(value='Источник: текст')
-        header=tk.Frame(self,bg=BG); header.pack(fill='x',padx=18,pady=12); tk.Label(header,text='COLORIZE',font=('Segoe UI',23,'bold'),fg=ACCENT,bg=BG).pack(side='left'); tk.Label(header,text='  LETTER STUDIO  /  4.2.1 Export Fix',font=('Segoe UI',15),fg=FG,bg=BG).pack(side='left'); ttk.Button(header,text='Экспорт STL + SVG',style='Accent.TButton',command=self.export).pack(side='right'); ttk.Button(header,text='Открыть SVG',command=self.open_svg).pack(side='right',padx=8)
+        header=tk.Frame(self,bg=BG); header.pack(fill='x',padx=18,pady=12); tk.Label(header,text='COLORIZE',font=('Segoe UI',23,'bold'),fg=ACCENT,bg=BG).pack(side='left'); tk.Label(header,text='  LETTER STUDIO  /  4.2.2 Performance',font=('Segoe UI',15),fg=FG,bg=BG).pack(side='left'); ttk.Button(header,text='Экспорт STL + SVG',style='Accent.TButton',command=self.export).pack(side='right'); ttk.Button(header,text='Открыть SVG',command=self.open_svg).pack(side='right',padx=8)
         main=tk.Frame(self,bg=BG); main.pack(fill='both',expand=True,padx=14,pady=(0,8)); left=tk.Frame(main,bg=PANEL,width=365); left.pack(side='left',fill='y',padx=(0,10)); left.pack_propagate(False); notebook=ttk.Notebook(left); notebook.pack(fill='both',expand=True); left=ttk.Frame(notebook); adv=ttk.Frame(notebook); notebook.add(left,text='Размеры'); notebook.add(adv,text='LED'); structure=ttk.Frame(notebook); notebook.add(structure,text='Форма'); joints_tab=ttk.Frame(notebook); notebook.add(joints_tab,text='Сборка'); render_tab=ttk.Frame(notebook); notebook.add(render_tab,text='Render'); right=tk.Frame(main,bg=BG); right.pack(side='left',fill='both',expand=True)
         left=scroll_panel(left); adv=scroll_panel(adv); render_tab=scroll_panel(render_tab); joint_panel=scroll_panel(joints_tab)
         def heading(s): tk.Label(left,text=s,bg=PANEL,fg=ACCENT,font=('Segoe UI',11,'bold'),anchor='w').pack(fill='x',padx=13,pady=(12,5))
         heading('01 / КОНТУР'); tk.Label(left,textvariable=self.source_label,bg=PANEL,fg=FG,wraplength=270,justify='left').pack(anchor='w',padx=13); ttk.Entry(left,textvariable=self.vars['text']).pack(fill='x',padx=13,pady=5); r=ttk.Frame(left); r.pack(fill='x',padx=13); ttk.Button(r,text='Из текста',command=self.use_text).pack(side='left',expand=True,fill='x'); ttk.Button(r,text='Шрифт TTF',command=self.pick_font).pack(side='left',expand=True,fill='x',padx=(5,0)); ttk.Button(left,text='Пример A Wave',command=self.demo).pack(fill='x',padx=13,pady=5)
         heading('02 / РАЗМЕРЫ, ММ')
         for k,title in [('height','Высота'),('wall','Стенка'),('depth','Глубина общая'),('front','Лицевая панель'),('back','Задняя крышка'),('gap','Отступ крышек от края'),('rounding','Скругление контура')]:
-            SliderField(left,k,title,self.vars[k],self.schedule_build)
+            self.fields[k]=SliderField(left,k,title,self.vars[k],self.schedule_build)
         ttk.Checkbutton(left,text='Перфорация задника',variable=self.oval,command=self.build).pack(anchor='w',padx=13,pady=5)
         ttk.Button(left,text='Построить 3D-модель',style='Accent.TButton',command=self.build).pack(fill='x',padx=13,pady=8)
         heading('03 / ПРОЕКТ'); r=ttk.Frame(left); r.pack(fill='x',padx=13); ttk.Button(r,text='Сохранить',command=self.save_project).pack(side='left',expand=True,fill='x'); ttk.Button(r,text='Загрузить',command=self.load_project).pack(side='left',expand=True,fill='x',padx=(5,0)); tk.Label(left,text='PETG · сопло 0,8 мм\nСтенка 1 мм = одна линия 1 мм',bg=PANEL,fg='#a5bac9',justify='left',font=('Segoe UI',9)).pack(anchor='w',padx=13,pady=8)
         def field(parent,k,title):
-            SliderField(parent,k,title,self.vars[k],self.schedule_build)
+            callback=self.render if k in ('ledw','ledprice','price','bed') else self.schedule_build
+            self.fields[k]=SliderField(parent,k,title,self.vars[k],callback)
         panel=scroll_panel(structure)
         def heading3(title): ttk.Label(panel,text=title,foreground=ACCENT,font=('Segoe UI',10,'bold')).pack(anchor='w',padx=10,pady=(10,4))
         def combo(title,key,choices):
@@ -94,7 +147,7 @@ class Studio(tk.Tk):
         ttk.Label(joint_panel,text='СВЯЗАННЫЕ СОЕДИНЕНИЯ',foreground=ACCENT,font=('Segoe UI',11,'bold')).pack(anchor='w',padx=12,pady=(12,6))
         for key,title in [('face_joint','Крепление лица'),('rear_joint','Крепление задника')]:
             ttk.Label(joint_panel,text=title).pack(anchor='w',padx=12,pady=(8,2))
-            jcb=ttk.Combobox(joint_panel,textvariable=self.vars[key],values=JOINTS,state='readonly'); jcb.pack(fill='x',padx=12); jcb.bind('<<ComboboxSelected>>',lambda e:self.build())
+            jcb=ttk.Combobox(joint_panel,textvariable=self.vars[key],values=JOINTS,state='readonly'); jcb.pack(fill='x',padx=12); self.joint_select[key]=jcb; jcb.bind('<<ComboboxSelected>>',lambda e:self.build())
         for k,t in [('joint_depth','Глубина пояса, мм'),('joint_wall','Стенка пояса, мм'),('joint_clearance','Посадочный зазор на сторону, мм'),('screw_pitch','Шаг винтов M3, мм')]: field(joint_panel,k,t)
         ttk.Label(joint_panel,text='Пояс — часть крышки, входит внутрь борта. Вставные крышки и юбки используют свой посадочный узел. Полки объединены с корпусом. Винты M3 — для плоских крышек; не для юбок и декоративных отверстий.',wraplength=300).pack(anchor='w',padx=12,pady=8)
         ttk.Button(joint_panel,text='Показать разнесённую сборку',command=self.explode_preview).pack(fill='x',padx=12,pady=4)
@@ -110,7 +163,7 @@ class Studio(tk.Tk):
         ttk.Label(render_tab,text='ВИЗУАЛИЗАЦИЯ / СВЕТ',foreground=ACCENT,font=('Segoe UI',11,'bold')).pack(anchor='w',padx=12,pady=12)
         def render_choice(title,key,choices):
             ttk.Label(render_tab,text=title).pack(anchor='w',padx=12); b=ttk.Combobox(render_tab,textvariable=self.vars[key],values=choices,state='readonly'); b.pack(fill='x',padx=12,pady=(3,9)); b.bind('<<ComboboxSelected>>',lambda e:self.render())
-        SliderField(render_tab,'smooth','Smooth · угол сглаживания, °',self.vars['smooth'],self.schedule_build)
+        self.fields['smooth']=SliderField(render_tab,'smooth','Smooth · угол сглаживания, °',self.vars['smooth'],self.schedule_build)
         render_choice('Режим','render_mode',['CAD','Render']); render_choice('Окружение','night',['День','Ночь']); render_choice('Цвет света','light_color',['Температура','RGB'])
         for k,title in [('kelvin','Температура, K (2200–10000)'),('power','Яркость (0–3)')]:
             SliderField(render_tab,k,title,self.vars[k],self.render,live=True)
@@ -154,6 +207,7 @@ class Studio(tk.Tk):
         if render:self.light.set(True)
         self.render()
     def schedule_build(self):
+        self.status.set('Параметры изменены · обновление…')
         if self.rebuild_timer is not None:self.after_cancel(self.rebuild_timer)
         self.rebuild_timer=self.after(180,self.scheduled_build)
     def scheduled_build(self):
@@ -168,7 +222,7 @@ class Studio(tk.Tk):
         if p: self.source=p; self.source_label.set('SVG: '+Path(p).name); self.build()
     def demo(self): self.source=str(BASE/'A_Wave.svg'); self.source_label.set('Пример: A Wave'); self.build()
     def close(self):
-        self.pool.shutdown(wait=False,cancel_futures=True); self.destroy()
+        self.pool.shutdown(wait=False,cancel_futures=True); self.export_pool.shutdown(wait=False,cancel_futures=True); self.destroy()
     def gpu_ready(self,driver):
         self.driver=driver
         if self.result: self.render()
@@ -250,30 +304,48 @@ class Studio(tk.Tk):
                 for k,a in clip_sample(self.num('gap'),self.num('wall')).items(): check_mesh(a); stl(Path(path)/(k+'.stl'),a)
                 messagebox.showinfo('Образец','Две пробные детали. Не автоматическая фиксация на корпусе; проверьте посадку и прочность.')
             except Exception as e: messagebox.showerror('Образец',str(e))
+    def update_controls(self):
+        opt={k:self.vars[k].get() for k in DEFAULTS}; f=opt['face']; b=opt['rear_mode']; mode=self.vars['mode'].get()
+        native_face=f in ('Утопленное','С юбкой','Открытое')
+        native_back=b in ('Вставной','С юбкой','Наружная крышка','Без задника')
+        for key,native in [('face_joint',native_face),('rear_joint',native_back)]:
+            if native and self.vars[key].get()=='Винты M3':self.vars[key].set('Посадочный пояс')
+            self.joint_select[key].configure(state='disabled' if native else 'readonly')
+        fj=self.vars['face_joint'].get(); rj=self.vars['rear_joint'].get()
+        lip=(not native_face and fj=='Посадочный пояс') or (not native_back and rj=='Посадочный пояс')
+        screw=(not native_face and fj=='Винты M3') or (not native_back and rj=='Винты M3')
+        active={
+          'radius':mode not in ('Прямой','Свой профиль'), 'relief':f in ('Выпуклое','Гранёное','Выступающее','Два уровня'),
+          'relief_shell':f in ('Выпуклое','Гранёное'), 'recess':f=='Утопленное' or b=='Вставной',
+          'seat':f in ('Утопленное','Выступающее','Два уровня') or b=='Вставной','skirt':f=='С юбкой' or b in ('С юбкой','Наружная крышка'),
+          'pattern_w':f=='Перфорированное' or self.oval.get(),'pattern_h':f=='Перфорированное' or self.oval.get(),
+          'pattern_pitch':f in ('Перфорированное','Voronoi') or self.oval.get(),'voronoi_web':f=='Voronoi',
+          'side_diameter':mode=='Прямой' and opt['side_holes']=='Да','side_pitch':mode=='Прямой' and opt['side_holes']=='Да',
+          'joint_depth':lip or screw,'joint_wall':lip,'joint_clearance':lip or f in ('Утопленное','С юбкой') or b in ('Вставной','С юбкой','Наружная крышка'),
+          'screw_pitch':screw,'overlayheight':bool(self.overlay),'overlaydepth':bool(self.overlay),'overlayx':bool(self.overlay),'overlayy':bool(self.overlay)}
+        for k,on in active.items():
+            if k in self.fields:self.fields[k].set_enabled(on)
     def snapshot(self):
         numeric=['height','wall','depth','front','back','gap','rounding','radius','pitch','margin','overlayheight','overlaydepth','overlayx','overlayy','smooth']
-        return (self.source,self.font,self.overlay,self.vars['text'].get(),self.vars['mode'].get(),self.oval.get(),tuple((k,self.num(k)) for k in numeric),tuple((k,self.vars[k].get()) for k in DEFAULTS))
+        return (self.source,self.font,self.overlay,self.vars['text'].get(),self.vars['mode'].get(),self.oval.get(),tuple((k,self.num(k)) for k in numeric),tuple((k,self.num(k) if isinstance(DEFAULTS[k],(int,float)) else self.vars[k].get()) for k in DEFAULTS))
     @staticmethod
     def calculate(key):
-        source,font,overlay,text,mode,oval,values,opts=key; v=dict(values); opt=dict(opts)
-        g=svg_geometry(source) if source else text_geometry(text,font)
-        result=assembly(g,**{k:v[k] for k in ['height','wall','depth','front','back','gap','rounding','radius']},oval=oval,mode=mode,**opt)
-        parts,p,cap,rear,holes=result
-        leds=led_layout(clean(p.intersection(rear)),v['wall'],v['pitch'],v['margin']) if not rear.is_empty and not p.intersection(rear).is_empty and opt['lighting']!='Без света' else []; extra=None
-        if overlay:
-            extra=profiled(svg_geometry(overlay),height=v['overlayheight'],wall=v['wall'],depth=v['overlaydepth'],front=v['front'],back=v['back'],gap=v['gap'],rounding=v['rounding'])
-            for name,a in extra[0].items(): parts['layer_'+name]=a+np.array([v['overlayx'],v['overlayy'],v['depth']])
-        data={k:smooth_data(a,v['smooth']) for k,a in parts.items()}
-        mass,_=material_mass(parts,opt)
-        scene=presentation(parts,p,leds,float(opt['standoff'])); data.update(scene[3])
-        return result,leds,extra,data,mass,scene
+        t=time.perf_counter(); v=dict(key[6]); opt=dict(key[7]); gkey=geometry_key(key)
+        result,extra=cached_geometry(gkey)
+        data=cached_normals(gkey,v['smooth']).copy()
+        leds,scene=cached_presentation(gkey,v['pitch'],v['margin'],opt['lighting'],float(opt['standoff']))
+        data.update(scene[3])
+        mass,_=material_mass(result[0],opt)
+        return result,leds,extra,data,mass,scene,time.perf_counter()-t
     def build(self):
+        self.update_controls()
         try: key=self.snapshot()
         except Exception as e:
             self.export_pending=False; messagebox.showerror('Размеры',str(e)); return
         if self.rebuild_timer is not None:self.after_cancel(self.rebuild_timer); self.rebuild_timer=None
         if self.job is not None:
             self.pending_build=key
+            self.status.set('Расчёт… последнее изменение в очереди')
             return
         if key==self.build_key and self.result is not None:
             self.render()
@@ -287,15 +359,20 @@ class Studio(tk.Tk):
             self.after(35,lambda:self.poll_build(key)); return
         job=self.job; self.job=None
         pending=self.pending_build; self.pending_build=None
-        if pending is not None and pending!=key:
-            self.start_build(pending); return
+        if self.rebuild_timer is not None:
+            self.after_cancel(self.rebuild_timer); self.rebuild_timer=None
+        try: latest=self.snapshot()
+        except Exception:
+            self.export_pending=False; self.status.set('Некорректные параметры · показана прежняя модель'); return
+        if latest!=key:
+            self.start_build(latest); return
         try:
-            self.result,self.leds,self.overlay_result,data,self.mass,scene=job.result()
+            self.result,self.leds,self.overlay_result,data,self.mass,scene,elapsed=job.result()
             self.viewport.set_presentation(scene)
             old=self.build_key; self.build_key=key
             reset=old is None or old[:5]!=key[:5] or dict(old[6]).get('height')!=dict(key[6]).get('height')
             self.viewport.set_parts(data,reset=reset); self.render()
-            self.status.set('OpenGL: '+self.driver+' | ЛКМ: вращение · ПКМ/СКМ: сдвиг · колесо: масштаб')
+            self.status.set(f'Применено · {elapsed:.2f} с | OpenGL: '+self.driver)
         except Exception as e:
             self.export_pending=False; self.status.set('Ошибка построения; прежняя модель сохранена'); messagebox.showerror('Ошибка',str(e)); return
         if self.export_pending: self.export_pending=False; self.export_current()
@@ -332,18 +409,31 @@ class Studio(tk.Tk):
         if self.leds: x,y=zip(*self.leds); ax.scatter(x,y,c=ACCENT,s=30)
         ax.set_aspect('equal'); ax.set_title(f'{len(self.leds)} модулей · {len(self.leds)*self.num("ledw"):.1f} Вт',color=FG); cv.draw()
     def export(self):
+        if self.export_job is not None:
+            self.status.set('Экспорт уже выполняется'); return
         self.export_pending=True
         self.build()
     def export_current(self):
-        if not self.result:return
+        if not self.result or self.export_job is not None:return
         p=filedialog.askdirectory(title='Папка для экспортируемых деталей')
         if not p:return
         try:
-            warning=export_files(p,self.result,self.leds,self.overlay_result,{k:self.vars[k].get() for k in DEFAULTS},self.vars['mode'].get(),self.split.get(),self.num('bed') if self.split.get() else 400)
-            self.status.set('Экспорт: '+p)
-            if warning: messagebox.showwarning('STL и SVG сохранены','Детали для печати сохранены. Ошибка дополнительного GLB: '+warning)
-            else: messagebox.showinfo('Экспорт','Готово: STL, SVG и GLB. Проверьте посадку деталей.')
+            # Copy references to immutable build results; all Tk reads happen here.
+            if self.snapshot()!=self.build_key:
+                self.export_pending=True; self.build(); return
+            args=(p,self.result,self.leds,self.overlay_result,dict(self.build_key[7]),self.build_key[4],self.split.get(),self.num('bed') if self.split.get() else 400)
+            self.status.set('Экспорт в фоновом потоке…')
+            self.export_job=self.export_pool.submit(export_files,*args); self.after(50,lambda:self.poll_export(p))
         except Exception as e: messagebox.showerror('Ошибка экспорта',str(e))
+    def poll_export(self,p):
+        if not self.export_job.done():
+            self.after(50,lambda:self.poll_export(p)); return
+        job=self.export_job; self.export_job=None
+        try:
+            warning=job.result(); self.status.set('Экспорт завершён: '+p)
+            if warning:messagebox.showwarning('STL и SVG сохранены','Ошибка дополнительного GLB: '+warning)
+            else:messagebox.showinfo('Экспорт','Готово: STL, SVG и GLB. Проверьте посадку деталей.')
+        except Exception as e:messagebox.showerror('Ошибка экспорта',str(e))
     def save_project(self):
         p=filedialog.asksaveasfilename(defaultextension='.clz',filetypes=[('Colorize project','*.clz')]);
         if not p: return
