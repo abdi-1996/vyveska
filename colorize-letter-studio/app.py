@@ -13,16 +13,50 @@ from tkinter import colorchooser
 from modern_ui import theme, scroll_panel, SliderField
 BASE=Path(__file__).resolve().parent
 BG='#10141c'; PANEL='#181f2a'; FG='#e6edf6'; ACCENT='#32c5d5'
+def export_files(p,result,leds,overlay,opt,profile,split=False,bed=400,strict=False):
+    """Shared desktop / packaged smoke test exporter. Preserve STL if optional GLB fails."""
+    p=Path(p); p.mkdir(parents=True,exist_ok=True)
+    parts,outline,cap,rear,_=result
+    for a in parts.values(): check_mesh(a)
+    for k,a in parts.items(): stl(p/(k+'.stl'),a)
+    led_svg(p/'06_led_layout.svg',outline,leds)
+    if overlay:
+        if not overlay[2].is_empty: svg_export(p/'layer_front.svg',overlay[2])
+        if not overlay[3].is_empty: svg_export(p/'layer_back.svg',overlay[3])
+    if not cap.is_empty: svg_export(p/'04_front_outline.svg',cap)
+    if not rear.is_empty: svg_export(p/'05_back_outline.svg',rear)
+    if split:
+        folder=p/'segments'; folder.mkdir(exist_ok=True)
+        segments=split_meshes(parts,bed)
+        for k,a in segments.items(): check_mesh(a); stl(folder/(k+'.stl'),a)
+        stl(folder/'splice_plate_40x16.stl',splice_plate())
+        (folder/'README.txt').write_text('Segments named X_Y_part. Glue butt joints; check seam locations and mounting.',encoding='utf-8')
+    total,by=material_mass(parts,opt)
+    (p/'construction.json').write_text(json.dumps(dict(options=opt,profile=profile,mass_g=by,led_count=len(leds),notes='SVG outlines only for flat sheet cutting. Check fit and printability before production.'),ensure_ascii=False,indent=2),encoding='utf-8')
+    try:
+        import trimesh
+        scene=trimesh.Scene()
+        for k,a in parts.items():
+            m=check_mesh(a); m.visual.face_colors=[245,223,158,255] if k.endswith('front') else [65,85,99,255]
+            m.apply_scale(.001); scene.add_geometry(m,node_name=k,geom_name=k)
+        glb=scene.export(file_type='glb')
+        if not isinstance(glb,bytes) or glb[:4]!=b'glTF': raise ValueError('Invalid GLB output')
+        (p/'assembly.glb').write_bytes(glb)
+    except Exception as e:
+        if strict: raise
+        return str(e)
+    return None
+
 class Studio(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Colorize Letter Studio 4.2 Assembly | Конструктор вывесок'); self.geometry('1500x900'); self.minsize(1040,650); self.configure(bg=BG)
+        super().__init__(); self.title('Colorize Letter Studio 4.2.1 Export Fix | Конструктор вывесок'); self.geometry('1500x900'); self.minsize(1040,650); self.configure(bg=BG)
         self.source=None; self.overlay=None; self.font=None; self.source_name='Текст'; self.result=None; self.job=None
         self.pool=ThreadPoolExecutor(max_workers=1); self.build_key=None; self.pending_build=None; self.export_pending=False; self.wire=tk.BooleanVar(value=False); self.driver='OpenGL'; self.protocol('WM_DELETE_WINDOW',self.close)
         theme(ttk.Style(self))
         self.option_add('*TCombobox*Listbox.background','#202a37'); self.option_add('*TCombobox*Listbox.foreground',FG); self.option_add('*TCombobox*Listbox.selectBackground','#12606e'); self.option_add('*TCombobox*Listbox.selectForeground','#ffffff')
         self.rebuild_timer=None
         self.vars={k:tk.StringVar(value=v) for k,v in dict(text='A',height='300',wall='1',depth='60',front='3',back='2.4',gap='0.3',rounding='1',mode='Прямой',radius='2',pitch='35',margin='5',bed='400',price='5500',ledprice='150',ledw='0.72',overlayheight='100',overlaydepth='18',overlayx='90',overlayy='70',smooth='65').items()}; self.vars.update({k:tk.StringVar(value=str(v)) for k,v in DEFAULTS.items()}); self.vars.update({k:tk.StringVar(value=v) for k,v in dict(render_mode='CAD',night='День',kelvin='4000',power='1.0',tint='#fff1d5',halo='#44aaff',light_color='Температура').items()}); self.led_visible=tk.BooleanVar(value=False); self.preset=tk.StringVar(value='Классическая'); self.oval=tk.BooleanVar(value=False); self.split=tk.BooleanVar(value=False); self.light=tk.BooleanVar(value=False); self.overlay_label=tk.StringVar(value='Нет дополнительного контура'); self.exploded=tk.BooleanVar(value=False); self.view=tk.StringVar(value='Сборка'); self.status=tk.StringVar(value='Готов к работе'); self.info=tk.StringVar(value=''); self.source_label=tk.StringVar(value='Источник: текст')
-        header=tk.Frame(self,bg=BG); header.pack(fill='x',padx=18,pady=12); tk.Label(header,text='COLORIZE',font=('Segoe UI',23,'bold'),fg=ACCENT,bg=BG).pack(side='left'); tk.Label(header,text='  LETTER STUDIO  /  4.2 Assembly',font=('Segoe UI',15),fg=FG,bg=BG).pack(side='left'); ttk.Button(header,text='Экспорт STL + SVG',style='Accent.TButton',command=self.export).pack(side='right'); ttk.Button(header,text='Открыть SVG',command=self.open_svg).pack(side='right',padx=8)
+        header=tk.Frame(self,bg=BG); header.pack(fill='x',padx=18,pady=12); tk.Label(header,text='COLORIZE',font=('Segoe UI',23,'bold'),fg=ACCENT,bg=BG).pack(side='left'); tk.Label(header,text='  LETTER STUDIO  /  4.2.1 Export Fix',font=('Segoe UI',15),fg=FG,bg=BG).pack(side='left'); ttk.Button(header,text='Экспорт STL + SVG',style='Accent.TButton',command=self.export).pack(side='right'); ttk.Button(header,text='Открыть SVG',command=self.open_svg).pack(side='right',padx=8)
         main=tk.Frame(self,bg=BG); main.pack(fill='both',expand=True,padx=14,pady=(0,8)); left=tk.Frame(main,bg=PANEL,width=365); left.pack(side='left',fill='y',padx=(0,10)); left.pack_propagate(False); notebook=ttk.Notebook(left); notebook.pack(fill='both',expand=True); left=ttk.Frame(notebook); adv=ttk.Frame(notebook); notebook.add(left,text='Размеры'); notebook.add(adv,text='LED'); structure=ttk.Frame(notebook); notebook.add(structure,text='Форма'); joints_tab=ttk.Frame(notebook); notebook.add(joints_tab,text='Сборка'); render_tab=ttk.Frame(notebook); notebook.add(render_tab,text='Render'); right=tk.Frame(main,bg=BG); right.pack(side='left',fill='both',expand=True)
         left=scroll_panel(left); adv=scroll_panel(adv); render_tab=scroll_panel(render_tab); joint_panel=scroll_panel(joints_tab)
         def heading(s): tk.Label(left,text=s,bg=PANEL,fg=ACCENT,font=('Segoe UI',11,'bold'),anchor='w').pack(fill='x',padx=13,pady=(12,5))
@@ -302,30 +336,13 @@ class Studio(tk.Tk):
         self.build()
     def export_current(self):
         if not self.result:return
-        p=filedialog.askdirectory(title='Папка для экспортируемых деталей');
-        if not p: return
+        p=filedialog.askdirectory(title='Папка для экспортируемых деталей')
+        if not p:return
         try:
-            parts,outline,cap,rear,_=self.result
-            for a in parts.values(): check_mesh(a)
-            for k,a in parts.items(): stl(Path(p)/(k+'.stl'),a)
-            import trimesh
-            scene=trimesh.Scene()
-            for k,a in parts.items():
-                m=check_mesh(a); m.visual.face_colors=[245,223,158,255] if k.endswith('front') else [65,85,99,255]; m.apply_scale(.001); scene.add_geometry(m,node_name=k,geom_name=k)
-            scene.export(str(Path(p)/'assembly.glb'))
-            led_svg(Path(p)/'06_led_layout.svg',outline,self.leds)
-            if self.overlay_result:
-                svg_export(Path(p)/'layer_front.svg',self.overlay_result[2]); svg_export(Path(p)/'layer_back.svg',self.overlay_result[3])
-            if self.split.get():
-                folder=Path(p)/'segments'; folder.mkdir(exist_ok=True)
-                segments=split_meshes(parts,self.num('bed'))
-                for k,a in segments.items(): check_mesh(a); stl(folder/(k+'.stl'),a)
-                stl(folder/'splice_plate_40x16.stl',splice_plate()); (folder/'README.txt').write_text('Segments named X_Y_part. Glue butt joints; use splice plate where it fits. Full models retain global XY coordinates. All parts are segmented by XY bounds; check seam locations and mounting.',encoding='utf-8')
-            if not cap.is_empty: svg_export(Path(p)/'04_front_outline.svg',cap)
-            if not rear.is_empty: svg_export(Path(p)/'05_back_outline.svg',rear)
-            opt={k:self.vars[k].get() for k in DEFAULTS}; total,by=material_mass(parts,opt)
-            (Path(p)/'construction.json').write_text(json.dumps(dict(options=opt,profile=self.vars['mode'].get(),mass_g=by,led_count=len(self.leds),notes='SVG outlines only for flat sheet cutting. Relief is a hollow shell with XY / top thickness, not uniform normal thickness. Seats and spacers glue/screw fit test required. LED layout schematic.'),ensure_ascii=False,indent=2),encoding='utf-8')
-            messagebox.showinfo('Экспорт','Готово: STL деталей, SVG контуры и схема LED, GLB сборки.\nСпособ сборки зависит от выбранного профиля; проверьте посадку.'); self.status.set('Экспорт: '+p)
+            warning=export_files(p,self.result,self.leds,self.overlay_result,{k:self.vars[k].get() for k in DEFAULTS},self.vars['mode'].get(),self.split.get(),self.num('bed') if self.split.get() else 400)
+            self.status.set('Экспорт: '+p)
+            if warning: messagebox.showwarning('STL и SVG сохранены','Детали для печати сохранены. Ошибка дополнительного GLB: '+warning)
+            else: messagebox.showinfo('Экспорт','Готово: STL, SVG и GLB. Проверьте посадку деталей.')
         except Exception as e: messagebox.showerror('Ошибка экспорта',str(e))
     def save_project(self):
         p=filedialog.asksaveasfilename(defaultextension='.clz',filetypes=[('Colorize project','*.clz')]);
@@ -362,7 +379,21 @@ if __name__=='__main__':
         smoke()
         scene=presentation(result[0],result[1],[(50.,50.)],15.)
         assert len(scene[2])==2 and 'preview_led_board' in scene[3] and scene[2][0].shape[2]==4
-        Path(sys.argv[2]).write_text('OK: packaged geometry and structure validation',encoding='utf-8')
+        # Exercise the actual export path inside the standalone EXE.
+        import tempfile, trimesh, scipy
+        from scipy.spatial import cKDTree
+        assert cKDTree([[0.,0.,0.]]).query([0.,0.,0.])[0]==0
+        with tempfile.TemporaryDirectory() as folder:
+            out=Path(folder)
+            export_files(out,result,[(50.,50.)],None,DEFAULTS,'Овал',strict=True)
+            for k in result[0]:
+                m=trimesh.load(str(out/(k+'.stl')),force='mesh')
+                assert m.is_watertight and m.volume>0,k
+            assert (out/'assembly.glb').read_bytes()[:4]==b'glTF'
+            assert (out/'04_front_outline.svg').stat().st_size>0
+            assert (out/'05_back_outline.svg').stat().st_size>0
+            assert (out/'06_led_layout.svg').stat().st_size>0
+        Path(sys.argv[2]).write_text('OK: packaged geometry, SciPy, STL SVG GLB export',encoding='utf-8')
     elif len(sys.argv)==3 and sys.argv[1]=='--viewport-test':
         import time
         from OpenGL import GL as gl
