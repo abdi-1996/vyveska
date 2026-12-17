@@ -1,4 +1,4 @@
-name: Colorize Letter Studio 4.2 Assembly Windows EXE
+name: Colorize Letter Studio 4.2.1 Export Fix Windows EXE
 on:
   workflow_dispatch:
   push:
@@ -27,7 +27,7 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          $exe = (Resolve-Path 'dist/ColorizeLetterStudio42.exe').Path
+          $exe = (Resolve-Path 'dist/ColorizeLetterStudio421.exe').Path
           $marker = Join-Path (Get-Location) 'viewport-test.txt'
           $p = Start-Process -FilePath $exe -ArgumentList "--viewport-test", $marker -PassThru
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'Viewport test timeout' }
@@ -35,6 +35,6 @@ jobs:
           Get-Content $marker
       - uses: actions/upload-artifact@v4
         with:
-          name: ColorizeLetterStudio42-Windows-x64
-          path: colorize-letter-studio/dist/ColorizeLetterStudio42.exe
+          name: ColorizeLetterStudio421-Windows-x64
+          path: colorize-letter-studio/dist/ColorizeLetterStudio421.exe
           if-no-files-found: error
