@@ -106,7 +106,7 @@ class Studio(tk.Tk):
         self.pool=ThreadPoolExecutor(max_workers=1); self.build_key=None; self.pending_build=None; self.export_pending=False; self.wire=tk.BooleanVar(value=False); self.driver='OpenGL'; self.protocol('WM_DELETE_WINDOW',self.close)
         theme(ttk.Style(self))
         self.option_add('*TCombobox*Listbox.background','#202a37'); self.option_add('*TCombobox*Listbox.foreground',FG); self.option_add('*TCombobox*Listbox.selectBackground','#12606e'); self.option_add('*TCombobox*Listbox.selectForeground','#ffffff')
-        self.rebuild_timer=None; self.fields={}; self.joint_select={}; self.export_job=None; self.export_pool=ThreadPoolExecutor(max_workers=1)
+        self.rebuild_timer=None; self.fields={}; self.combos={}; self.joint_select={}; self.export_job=None; self.export_pool=ThreadPoolExecutor(max_workers=1)
         self.vars={k:tk.StringVar(value=v) for k,v in dict(text='A',height='300',wall='1',depth='60',front='3',back='2.4',gap='0.3',rounding='1',mode='Прямой',radius='2',pitch='35',margin='5',bed='400',price='5500',ledprice='150',ledw='0.72',overlayheight='100',overlaydepth='18',overlayx='90',overlayy='70',smooth='65').items()}; self.vars.update({k:tk.StringVar(value=str(v)) for k,v in DEFAULTS.items()}); self.vars.update({k:tk.StringVar(value=v) for k,v in dict(render_mode='CAD',night='День',kelvin='4000',power='1.0',tint='#fff1d5',halo='#44aaff',light_color='Температура').items()}); self.led_visible=tk.BooleanVar(value=False); self.preset=tk.StringVar(value='Классическая'); self.oval=tk.BooleanVar(value=False); self.split=tk.BooleanVar(value=False); self.light=tk.BooleanVar(value=False); self.overlay_label=tk.StringVar(value='Нет дополнительного контура'); self.exploded=tk.BooleanVar(value=False); self.view=tk.StringVar(value='Сборка'); self.status=tk.StringVar(value='Готов к работе'); self.info=tk.StringVar(value=''); self.source_label=tk.StringVar(value='Источник: текст')
         header=tk.Frame(self,bg=BG); header.pack(fill='x',padx=18,pady=12); tk.Label(header,text='COLORIZE',font=('Segoe UI',23,'bold'),fg=ACCENT,bg=BG).pack(side='left'); tk.Label(header,text='  LETTER STUDIO  /  4.2.2 Performance',font=('Segoe UI',15),fg=FG,bg=BG).pack(side='left'); ttk.Button(header,text='Экспорт STL + SVG',style='Accent.TButton',command=self.export).pack(side='right'); ttk.Button(header,text='Открыть SVG',command=self.open_svg).pack(side='right',padx=8)
         main=tk.Frame(self,bg=BG); main.pack(fill='both',expand=True,padx=14,pady=(0,8)); left=tk.Frame(main,bg=PANEL,width=365); left.pack(side='left',fill='y',padx=(0,10)); left.pack_propagate(False); notebook=ttk.Notebook(left); notebook.pack(fill='both',expand=True); left=ttk.Frame(notebook); adv=ttk.Frame(notebook); notebook.add(left,text='Размеры'); notebook.add(adv,text='LED'); structure=ttk.Frame(notebook); notebook.add(structure,text='Форма'); joints_tab=ttk.Frame(notebook); notebook.add(joints_tab,text='Сборка'); render_tab=ttk.Frame(notebook); notebook.add(render_tab,text='Render'); right=tk.Frame(main,bg=BG); right.pack(side='left',fill='both',expand=True)
@@ -125,7 +125,7 @@ class Studio(tk.Tk):
         panel=scroll_panel(structure)
         def heading3(title): ttk.Label(panel,text=title,foreground=ACCENT,font=('Segoe UI',10,'bold')).pack(anchor='w',padx=10,pady=(10,4))
         def combo(title,key,choices):
-            ttk.Label(panel,text=title).pack(anchor='w',padx=10,pady=(3,0)); cb=ttk.Combobox(panel,textvariable=self.vars[key],values=choices,state='readonly'); cb.pack(fill='x',padx=10,pady=2); cb.bind('<<ComboboxSelected>>',lambda e:self.build())
+            ttk.Label(panel,text=title).pack(anchor='w',padx=10,pady=(3,0)); cb=ttk.Combobox(panel,textvariable=self.vars[key],values=choices,state='readonly'); cb.pack(fill='x',padx=10,pady=2); self.combos[key]=cb; cb.bind('<<ComboboxSelected>>',lambda e:self.build())
         heading3('БИБЛИОТЕКА КОНСТРУКЦИЙ')
         cb=ttk.Combobox(panel,textvariable=self.preset,values=list(PRESETS),state='readonly'); cb.pack(fill='x',padx=10); cb.bind('<<ComboboxSelected>>',lambda e:self.apply_preset())
         heading3('ЛИЦО И БОРТ')
@@ -306,6 +306,10 @@ class Studio(tk.Tk):
             except Exception as e: messagebox.showerror('Образец',str(e))
     def update_controls(self):
         opt={k:self.vars[k].get() for k in DEFAULTS}; f=opt['face']; b=opt['rear_mode']; mode=self.vars['mode'].get()
+        self.combos['curve'].configure(state='readonly' if mode=='Свой профиль' else 'disabled')
+        self.combos['side_holes'].configure(state='readonly' if mode=='Прямой' else 'disabled')
+        if mode!='Прямой' and opt['side_holes']=='Да': self.vars['side_holes'].set('Нет'); opt['side_holes']='Нет'
+        self.combos['pattern'].configure(state='readonly' if f=='Перфорированное' or self.oval.get() else 'disabled')
         native_face=f in ('Утопленное','С юбкой','Открытое')
         native_back=b in ('Вставной','С юбкой','Наружная крышка','Без задника')
         for key,native in [('face_joint',native_face),('rear_joint',native_back)]:
@@ -483,7 +487,19 @@ if __name__=='__main__':
             assert (out/'04_front_outline.svg').stat().st_size>0
             assert (out/'05_back_outline.svg').stat().st_size>0
             assert (out/'06_led_layout.svg').stat().st_size>0
-        Path(sys.argv[2]).write_text('OK: packaged geometry, SciPy, STL SVG GLB export',encoding='utf-8')
+        # Verify that visual-only edits reuse exactly the production mesh and that active dimensions rebuild.
+        nums=dict(height=300.,wall=1.,depth=60.,front=3.,back=2.4,gap=.3,rounding=1.,radius=2.,pitch=35.,margin=5.,overlayheight=100.,overlaydepth=18.,overlayx=90.,overlayy=70.,smooth=65.)
+        key=(str(BASE/'A_Wave.svg'),None,None,'A','Прямой',False,tuple(nums.items()),tuple(DEFAULTS.items()))
+        x=Studio.calculate(key); initial=cached_geometry.cache_info().misses
+        nums['smooth']=20.; k2=key[:6]+(tuple(nums.items()),key[7]); y=Studio.calculate(k2)
+        assert x[0] is y[0] and cached_geometry.cache_info().misses==initial
+        assert x[2] is y[2] and x[5] is y[5]
+        opt=dict(DEFAULTS); opt['face_material']='Акрил'; z=Studio.calculate(k2[:7]+(tuple(opt.items()),))
+        assert z[0] is x[0] and cached_geometry.cache_info().misses==initial
+        nums['depth']=65.; k3=key[:6]+(tuple(nums.items()),key[7]); q=Studio.calculate(k3)
+        assert q[0] is not x[0] and cached_geometry.cache_info().misses>initial
+        assert np.ptp(q[0][0]['01_body'][:,:,2])>np.ptp(x[0][0]['01_body'][:,:,2])
+        Path(sys.argv[2]).write_text('OK: packaged geometry, SciPy, STL SVG GLB export, cache and dimension tests',encoding='utf-8')
     elif len(sys.argv)==3 and sys.argv[1]=='--viewport-test':
         import time
         from OpenGL import GL as gl
