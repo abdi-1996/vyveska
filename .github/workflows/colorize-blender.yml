@@ -1,0 +1,50 @@
+name: Colorize Studio Blender Engine Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [colorize-letter-studio-windows]
+    paths:
+      - 'colorize-blender/BUILD.bat'
+      - '.github/workflows/colorize-blender.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: colorize-blender
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Build launcher and verify packaged geometry
+        shell: cmd
+        run: call BUILD.bat
+      - name: Verify native Blender import headless
+        shell: pwsh
+        run: |
+          $base = 'https://download.blender.org/release/Blender5.2/'
+          $name = 'blender-5.2.4-windows-x64.zip'
+          curl.exe -fL --retry 3 "$base$name" -o "$env:RUNNER_TEMP\blender.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Blender download failed' }
+          curl.exe -fL --retry 3 "${base}blender-5.2.4.sha256" -o "$env:RUNNER_TEMP\blender.sha256"
+          if ($LASTEXITCODE -ne 0) { throw 'Checksum download failed' }
+          $line = Get-Content "$env:RUNNER_TEMP\blender.sha256" | Where-Object { $_ -match [regex]::Escape($name) } | Select-Object -First 1
+          $expected = ($line -split '\s+')[0].ToLower()
+          if ((Get-FileHash "$env:RUNNER_TEMP\blender.zip" -Algorithm SHA256).Hash.ToLower() -ne $expected) { throw 'Blender checksum mismatch' }
+          Expand-Archive "$env:RUNNER_TEMP\blender.zip" "$env:RUNNER_TEMP\colorize-engine" -Force
+          $exe = (Get-ChildItem "$env:RUNNER_TEMP\colorize-engine" -Filter blender.exe -Recurse | Select-Object -First 1).FullName
+          $script = (Resolve-Path 'studio.py').Path
+          $folder = (Resolve-Path 'build-test').Path
+          $p = Start-Process -FilePath $exe -ArgumentList @('--background','--factory-startup','--python-exit-code','1','--python',$script,'--','--self-test',$folder) -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0 -or -not (Test-Path 'build-test/blender-ok.txt')) { throw 'Native Blender validation failed' }
+          Get-Content 'build-test/blender-ok.txt'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ColorizeStudio-Blender-1.0-Windows-x64
+          path: colorize-blender/dist/ColorizeStudio/
+          if-no-files-found: error
