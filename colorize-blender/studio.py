@@ -34,6 +34,9 @@ def request(p):
     req.update(text=p.text,svg=bpy.path.abspath(p.svg) if p.svg else '',font=bpy.path.abspath(p.font) if p.font else '',mode=val(p,'mode'),oval=p.oval,split=p.split,bed=p.bed,pitch=p.pitch,margin=p.margin)
     req['options']={k:val(p,k) for k in MODES if k!='mode'}
     req['options'].update({k:getattr(p,k) for k in NUMS if k not in ('pitch','margin','bed')},custom=p.custom)
+    if req['mode']!='Прямой':req['options']['side_holes']='Нет'
+    if req['options']['face'] in ('Утопленное','С юбкой','Открытое'):req['options']['face_joint']='Посадочный пояс'
+    if req['options']['rear_mode'] in ('Вставной','С юбкой','Наружная крышка','Без задника'):req['options']['rear_joint']='Посадочный пояс'
     return req
 def changed(self,context):
     if STATE['loading']:return
@@ -186,7 +189,7 @@ class CZExport(bpy.types.Operator):
     bl_idname='colorize.export';bl_label='Экспорт STL + SVG'
     directory:StringProperty(subtype='DIR_PATH')
     def invoke(self,context,event):
-        if STATE['job'] or STATE['pending'] is not None or not STATE['result'] or request(context.scene.colorize)!=STATE['key']:
+        if STATE['job'] or STATE['pending'] is not None or not STATE['result'] or request(context.scene.colorize)!=STATE['meta']['request']:
             self.report({'WARNING'},'Сначала примените текущие параметры.');return {'CANCELLED'}
         context.window_manager.fileselect_add(self);return {'RUNNING_MODAL'}
     def execute(self,context):
@@ -199,6 +202,9 @@ class CZExport(bpy.types.Operator):
                 elif f.name=='segments' and f.is_dir():shutil.copytree(f,out/f.name,dirs_exist_ok=True)
             self.report({'INFO'},'STL/SVG сохранены в мм.');return {'FINISHED'}
         except Exception as e:self.report({'ERROR'},str(e));return {'CANCELLED'}
+class CZText(bpy.types.Operator):
+    bl_idname='colorize.use_text';bl_label='Использовать текст вместо SVG'
+    def execute(self,context):context.scene.colorize.svg='';return {'FINISHED'}
 class CZDemo(bpy.types.Operator):
     bl_idname='colorize.demo';bl_label='Пример A Wave'
     def execute(self,context):
@@ -209,7 +215,7 @@ class CZMain(bpy.types.Panel):
         l=self.layout;p=context.scene.colorize
         l.label(text=STATE['status'][:75],icon='INFO')
         if len(STATE['status'])>75:l.label(text=STATE['status'][75:150])
-        l.prop(p,'svg');l.prop(p,'text');l.prop(p,'font');l.operator('colorize.demo')
+        l.prop(p,'svg');l.prop(p,'text');l.prop(p,'font');l.operator('colorize.use_text');l.operator('colorize.demo')
         for k in ('height','width','depth','wall','front','back','gap','rounding'):l.prop(p,k,slider=True)
         l.prop(p,'auto');l.operator('colorize.build',icon='MOD_BUILD');l.operator('colorize.fit')
         l.operator('colorize.export',icon='EXPORT')
@@ -244,7 +250,7 @@ class CZView(bpy.types.Panel):
         row=l.row();row.operator('colorize.view_mode',text='CAD').mode='SOLID';row.operator('colorize.view_mode',text='Материалы').mode='MATERIAL'
         for k in ('smooth','explode','show_leds','lighting','light','tint','power','pitch','margin','split','bed'):l.prop(p,k,slider=k in NUMS or k in ('smooth','power'))
         l.label(text='LED — визуальный макет; STL без LED.')
-CLASSES=(CZSettings,CZBuild,CZFit,CZMode,CZExport,CZDemo,CZMain,CZShape,CZView)
+CLASSES=(CZSettings,CZBuild,CZFit,CZMode,CZExport,CZText,CZDemo,CZMain,CZShape,CZView)
 def setup():
     for cls in CLASSES:bpy.utils.register_class(cls)
     bpy.types.Scene.colorize=PointerProperty(type=CZSettings)
@@ -255,11 +261,18 @@ def setup():
         w.workspace.name='Colorize Studio'
         for a in w.screen.areas:
             if a.type=='VIEW_3D':
-                sp=a.spaces.active;sp.show_region_ui=True;sp.clip_start=.05;sp.clip_end=100000
+                sp=a.spaces.active;sp.show_region_ui=True;sp.show_region_toolbar=False;sp.clip_start=.05;sp.clip_end=100000
                 sp.shading.type='SOLID';sp.shading.color_type='MATERIAL';sp.overlay.show_floor=False
                 sp.region_3d.view_rotation=Quaternion((.96,.15,.18,.10)).normalized()
                 sp.region_3d.view_perspective='ORTHO'
     if bpy.app.background:return
+    for w in bpy.context.window_manager.windows:
+        for a in w.screen.areas:
+            if a.type=='VIEW_3D':
+                for region in a.regions:
+                    if region.type=='UI' and hasattr(region,'active_panel_category'):
+                        try:region.active_panel_category='Colorize'
+                        except Exception:pass
     p=s.colorize
     STATE['loading']=True;p.svg=str(ROOT/'A_Wave.svg');STATE['loading']=False
     STATE['pending']=request(p);STATE['deadline']=0
@@ -268,5 +281,7 @@ setup()
 if '--self-test' in sys.argv:
     folder=Path(sys.argv[sys.argv.index('--self-test')+1]);load_result(folder)
     assert len(collection('COLORIZE | Детали').objects)>=3
-    assert bpy.context.scene.unit_settings.scale_length==.001
+    for o in collection('COLORIZE | Детали').objects:
+        assert len(o.data.polygons)>0 and all(p.loop_total==3 for p in o.data.polygons)
+    assert abs(bpy.context.scene.unit_settings.scale_length-.001)<1e-7
     (folder/'blender-ok.txt').write_text('OK: native Blender meshes + units',encoding='utf-8')
