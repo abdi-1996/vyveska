@@ -166,9 +166,13 @@ def stl(path,triangles):
     # Print each component with lowest Z at zero.
     a=triangles.copy(); a[:,:,2]-=a[:,:,2].min()
     n=np.cross(a[:,1]-a[:,0],a[:,2]-a[:,0]); lengths=np.linalg.norm(n,axis=1); n/=np.maximum(lengths[:,None],1e-20)
+    # Binary STL: vectorized records, no Python loop per triangle.
+    records=np.zeros(len(a),dtype=np.dtype([('normal','<f4',(3,)),('verts','<f4',(3,3)),('attr','<u2')],align=False))
+    records['normal']=n; records['verts']=a
     with open(path,'wb') as f:
         f.write(b'Colorize Letter Studio - mm'.ljust(80,b' ')); f.write(struct.pack('<I',len(a)))
-        for norm,tri in zip(n,a): f.write(struct.pack('<12fH',*norm,*tri.ravel(),0))
+        f.write(records.tobytes())
+
 
 def volume(a): return abs(np.einsum('ij,ij->i',a[:,0],np.cross(a[:,1],a[:,2])).sum()/6)
 
